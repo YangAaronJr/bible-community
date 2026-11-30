@@ -1,0 +1,32 @@
+name: Feature or Task
+description: Plan a scoped feature, improvement, or refactor task
+title: "[Task]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal & Context
+      description: What problem does this solve or what capability does it add?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      description: What does "done" look like?
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Primary Component
+      options:
+        - component/gui
+        - component/backend
+        - Both GUI & Backend
+    validations:
+      required: false
