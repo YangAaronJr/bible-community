@@ -1,5 +1,22 @@
 -- 013: Circle leadership transfer, orphan cleanup, and leave_circle RPC
 
+-- Ensure helper exists even if 012 was not previously applied
+create or replace function public.is_circle_leader(target_circle_id uuid)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select exists (
+    select 1
+    from public.circle_members
+    where circle_id = target_circle_id
+      and user_id = auth.uid()
+      and role = 'leader'
+  );
+$$;
+
 -- Allow circle admins (who are active members) to delete their circle
 drop policy if exists "Circle admins can delete circle" on public.circles;
 create policy "Circle admins can delete circle"
