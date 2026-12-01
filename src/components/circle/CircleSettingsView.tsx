@@ -7,6 +7,7 @@ import {
   BookOpen,
   Camera,
   Check,
+  ChevronDown,
   ChevronLeft,
   Copy,
   Loader2,
@@ -16,6 +17,7 @@ import {
   RotateCw,
   UserMinus,
   Users,
+  X,
 } from "lucide-react";
 import { getInitials } from "@/components/ui/Navbar";
 import QuietPageHeader from "@/components/ui/QuietPageHeader";
@@ -29,6 +31,11 @@ import {
   type CustomScheduleSlot,
 } from "@/lib/plans/reading-plans";
 import { generateInviteCode } from "@/lib/circle/invite-code";
+import {
+  getEligibleSuccessors,
+  getLeaveCircleMode,
+  validateLeaveCircleSelection,
+} from "@/lib/circle/leave-circle";
 import type { Json } from "@/lib/types/database";
 import { extractStorageObjectPath } from "@/lib/storage/paths";
 import { createClient } from "@/lib/supabase/client";
@@ -78,6 +85,8 @@ export default function CircleSettingsView({
   const [syncingMyPlan, setSyncingMyPlan] = useState(false);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [leavingCircle, setLeavingCircle] = useState(false);
+  const [selectedSuccessorId, setSelectedSuccessorId] = useState("");
+  const [leaderSheetOpen, setLeaderSheetOpen] = useState(false);
   const [confirmingRotate, setConfirmingRotate] = useState(false);
   const [rotatingCode, setRotatingCode] = useState(false);
   const [members, setMembers] = useState<CircleMemberRow[]>([]);
@@ -100,6 +109,15 @@ export default function CircleSettingsView({
       if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!leaderSheetOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLeaderSheetOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [leaderSheetOpen]);
 
   const loadCircleSettings = useCallback(async () => {
     const supabase = createClient();
@@ -539,19 +557,47 @@ export default function CircleSettingsView({
 
   async function handleLeaveCircle() {
     if (!circle || !userId) return;
+
+    const leaveMode = getLeaveCircleMode({
+      currentUserId: userId,
+      createdBy: circle.created_by,
+      members,
+    });
+    const eligibleSuccessors = getEligibleSuccessors(members, userId);
+    const validationError = validateLeaveCircleSelection({
+      mode: leaveMode,
+      successorUserId: selectedSuccessorId,
+      eligibleSuccessors,
+    });
+
+    if (validationError) {
+      setFeedback({ type: "error", text: validationError });
+      return;
+    }
+
     setLeavingCircle(true);
     setFeedback(null);
 
     const supabase = createClient();
-    const { error } = await supabase
-      .from("circle_members")
-      .delete()
-      .eq("circle_id", circle.id)
-      .eq("user_id", userId);
+
+    if (leaveMode === "last_member" && circle.avatar_url) {
+      const oldPath = extractStorageObjectPath(
+        circle.avatar_url,
+        "circle-avatars"
+      );
+      if (oldPath) {
+        await supabase.storage.from("circle-avatars").remove([oldPath]);
+      }
+    }
+
+    const { error } = await supabase.rpc("leave_circle", {
+      target_circle_id: circle.id,
+      successor_user_id:
+        leaveMode === "transfer_required" ? selectedSuccessorId : null,
+    });
 
     if (error) {
       setLeavingCircle(false);
-      setConfirmingLeave(false);
       setFeedback({ type: "error", text: error.message });
       return;
     }
@@ -991,49 +1037,202 @@ export default function CircleSettingsView({
       </section>
 
       {/* 5. Leave Circle */}
-      <section className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-5 space-y-3">
-        {!confirmingLeave ? (
-          <button
-            type="button"
-            onClick={() => setConfirmingLeave(true)}
-            className="w-full py-2.5 px-4 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50/70 dark:bg-red-950/20 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Leave Circle</span>
-          </button>
-        ) : (
-          <div className="space-y-3">
-            <p className="text-xs text-[#6B7280] dark:text-[#A1A19A] leading-relaxed">
-              Leave{" "}
-              <strong className="text-[#1F2937] dark:text-[#F3F2EE]">
-                {circle.name}
-              </strong>
-              ? You will need an invite code to rejoin later.
-            </p>
-            <div className="grid grid-cols-2 gap-2.5">
+      {(() => {
+        const leaveMode = userId
+          ? getLeaveCircleMode({
+              currentUserId: userId,
+              createdBy: circle.created_by,
+              members,
+            })
+          : "standard";
+        const eligibleSuccessors = userId
+          ? getEligibleSuccessors(members, userId)
+          : [];
+        const confirmDisabled =
+          leavingCircle ||
+          (leaveMode === "transfer_required" && !selectedSuccessorId);
+
+        const confirmLabel =
+          leaveMode === "last_member"
+            ? leavingCircle
+              ? "Deleting..."
+              : "Delete & Leave"
+            : leaveMode === "transfer_required"
+            ? leavingCircle
+              ? "Transferring..."
+              : "Transfer & Leave"
+            : leavingCircle
+            ? "Leaving..."
+            : "Confirm Leave";
+
+        return (
+          <section className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-5 space-y-3">
+            {!confirmingLeave ? (
               <button
                 type="button"
-                disabled={leavingCircle}
-                onClick={() => setConfirmingLeave(false)}
-                className="py-2.5 px-4 rounded-xl bg-[#F4F1EA] dark:bg-[#252522] hover:bg-[#EAE5DA] dark:hover:bg-[#2E2E2B] border border-[#E6E1D6] dark:border-[#2C2C28] text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] transition-colors cursor-pointer disabled:opacity-60"
+                onClick={() => {
+                  setSelectedSuccessorId("");
+                  setConfirmingLeave(true);
+                }}
+                className="w-full py-2.5 px-4 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50/70 dark:bg-red-950/20 hover:bg-red-50 dark:hover:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                Cancel
+                <LogOut className="w-3.5 h-3.5" />
+                <span>
+                  {leaveMode === "last_member"
+                    ? "Leave & Delete Circle"
+                    : "Leave Circle"}
+                </span>
               </button>
-              <button
-                type="button"
-                disabled={leavingCircle}
-                onClick={handleLeaveCircle}
-                className="py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
-              >
-                {leavingCircle && (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <div className="space-y-3">
+                {leaveMode === "last_member" ? (
+                  <p className="text-xs text-[#6B7280] dark:text-[#A1A19A] leading-relaxed">
+                    You are the last member of{" "}
+                    <strong className="text-[#1F2937] dark:text-[#F3F2EE]">
+                      {circle.name}
+                    </strong>
+                    . Leaving will permanently delete this circle and its shared
+                    history.
+                  </p>
+                ) : leaveMode === "transfer_required" ? (
+                  <button
+                    type="button"
+                    disabled={leavingCircle}
+                    aria-label="Select new circle leader"
+                    aria-haspopup="dialog"
+                    aria-expanded={leaderSheetOpen}
+                    onClick={() => setLeaderSheetOpen(true)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#141413] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] flex items-center justify-between gap-2 text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <span
+                      className={
+                        selectedSuccessorId
+                          ? "text-[#1F2937] dark:text-[#F3F2EE] font-semibold truncate"
+                          : "text-[#6B7280] dark:text-[#A1A19A] truncate"
+                      }
+                    >
+                      {eligibleSuccessors.find(
+                        (m) => m.user_id === selectedSuccessorId
+                      )?.display_name ?? "Select a new leader..."}
+                    </span>
+                    <ChevronDown className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#7C9A82] shrink-0" />
+                  </button>
+                ) : (
+                  <p className="text-xs text-[#6B7280] dark:text-[#A1A19A] leading-relaxed">
+                    Leave{" "}
+                    <strong className="text-[#1F2937] dark:text-[#F3F2EE]">
+                      {circle.name}
+                    </strong>
+                    ? You will need an invite code to rejoin later.
+                  </p>
                 )}
-                <span>{leavingCircle ? "Leaving..." : "Confirm Leave"}</span>
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={leavingCircle}
+                    onClick={() => {
+                      setConfirmingLeave(false);
+                      setSelectedSuccessorId("");
+                      setLeaderSheetOpen(false);
+                    }}
+                    className="py-2.5 px-4 rounded-xl bg-[#F4F1EA] dark:bg-[#252522] hover:bg-[#EAE5DA] dark:hover:bg-[#2E2E2B] border border-[#E6E1D6] dark:border-[#2C2C28] text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={confirmDisabled}
+                    onClick={handleLeaveCircle}
+                    className="py-2.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {leavingCircle && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    )}
+                    <span>{confirmLabel}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {leaderSheetOpen && (
+              <div
+                className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+                onClick={() => setLeaderSheetOpen(false)}
+              >
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Select New Leader"
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full sm:max-w-md bg-[#FAF9F6] dark:bg-[#1E1E1C] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-t-3xl sm:rounded-2xl shadow-xl max-h-[82vh] flex flex-col overflow-hidden"
+                >
+                  <div className="w-10 h-1 rounded-full bg-[#E6E1D6] dark:bg-[#2C2C28] mx-auto mt-2.5 sm:hidden shrink-0" />
+
+                  <div className="px-5 py-3.5 border-b border-[#E6E1D6] dark:border-[#2C2C28] flex items-center justify-between gap-3 shrink-0">
+                    <h2 className="font-editorial text-lg font-medium text-[#1F2937] dark:text-[#F3F2EE]">
+                      Select New Leader
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setLeaderSheetOpen(false)}
+                      aria-label="Close selector"
+                      className="p-1.5 rounded-full text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] transition-colors cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="p-4 overflow-y-auto flex-1 space-y-2">
+                    {eligibleSuccessors.map((member) => {
+                      const isActive = member.user_id === selectedSuccessorId;
+                      return (
+                        <button
+                          key={member.user_id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedSuccessorId(member.user_id);
+                            setLeaderSheetOpen(false);
+                          }}
+                          className={`w-full min-h-[52px] px-4 py-3 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                            isActive
+                              ? "bg-[#EBF1EE] dark:bg-[#202923] border-[#CFE0D6] dark:border-[#2F4136] text-[#4A6B5D] dark:text-[#7C9A82]"
+                              : "bg-white dark:bg-[#252522] border-[#E6E1D6] dark:border-[#2C2C28] text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#2E2E2B]"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-8 h-8 rounded-full overflow-hidden bg-[#DDE6E1] dark:bg-[#212B25] text-[#4A6B5D] dark:text-[#7C9A82] flex items-center justify-center text-xs font-semibold shrink-0">
+                              {member.avatar_url ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={member.avatar_url}
+                                  alt={member.display_name}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                getInitials(member.display_name)
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold truncate">
+                                {member.display_name}
+                              </div>
+                              <div className="text-[11px] text-[#6B7280] dark:text-[#A1A19A]">
+                                {member.role === "leader" ? "Leader" : "Member"}
+                              </div>
+                            </div>
+                          </div>
+                          {isActive && <Check className="w-4 h-4 shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })()}
     </div>
   );
 }

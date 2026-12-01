@@ -535,6 +535,14 @@ export type Database = {
         Args: { code: string };
         Returns: { circle_id: string; name: string; already_member?: boolean };
       };
+      leave_circle: {
+        Args: { target_circle_id: string; successor_user_id?: string | null };
+        Returns: {
+          action: "left" | "transferred_and_left" | "deleted_circle";
+          circle_id: string;
+          successor_user_id: string | null;
+        };
+      };
       get_my_friend_code: {
         Args: Record<PropertyKey, never>;
         Returns: string;
