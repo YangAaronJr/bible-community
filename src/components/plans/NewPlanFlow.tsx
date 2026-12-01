@@ -83,16 +83,24 @@ function NewPlanFlowInner({
   const [customPaceInput, setCustomPaceInput] = useState("6");
   const [restDays, setRestDays] = useState<number[]>([]);
 
+  const [testamentMenuOpen, setTestamentMenuOpen] = useState(false);
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const [bookMenuOpen, setBookMenuOpen] = useState(false);
   const [restDropdownOpen, setRestDropdownOpen] = useState(false);
+  const testamentMenuRef = useRef<HTMLDivElement>(null);
   const groupMenuRef = useRef<HTMLDivElement>(null);
   const bookMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!groupMenuOpen && !bookMenuOpen) return;
+    if (!testamentMenuOpen && !groupMenuOpen && !bookMenuOpen) return;
     function handleOutside(e: MouseEvent) {
       const target = e.target as Node;
+      if (
+        testamentMenuRef.current &&
+        !testamentMenuRef.current.contains(target)
+      ) {
+        setTestamentMenuOpen(false);
+      }
       if (groupMenuRef.current && !groupMenuRef.current.contains(target)) {
         setGroupMenuOpen(false);
       }
@@ -102,7 +110,7 @@ function NewPlanFlowInner({
     }
     document.addEventListener("mousedown", handleOutside);
     return () => document.removeEventListener("mousedown", handleOutside);
-  }, [groupMenuOpen, bookMenuOpen]);
+  }, [testamentMenuOpen, groupMenuOpen, bookMenuOpen]);
 
   function togglePresetDescription(presetId: string) {
     setExpandedPresetIds((prev) => {
@@ -416,22 +424,65 @@ function NewPlanFlowInner({
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <div className="relative">
-                          <label htmlFor="testament-select" className="sr-only">
-                            Filter by testament
-                          </label>
-                          <select
-                            id="testament-select"
-                            value={testamentFilter}
-                            onChange={(e) =>
-                              setTestamentFilter(e.target.value as "NT" | "OT")
-                            }
-                            className="appearance-none pl-2.5 pr-7 py-1.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] text-xs font-semibold text-[#1F2937] dark:text-[#F3F2EE] focus:outline-none focus:border-[#4A6B5D] cursor-pointer"
+                        {/* Testament selector pill (matches Bible Reader version selector) */}
+                        <div className="relative" ref={testamentMenuRef}>
+                          <button
+                            type="button"
+                            aria-label="Select Testament"
+                            aria-haspopup="menu"
+                            aria-expanded={testamentMenuOpen}
+                            onClick={() => setTestamentMenuOpen((v) => !v)}
+                            className="inline-flex items-center gap-1.5 bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] hover:bg-[#F4F1EA] dark:hover:bg-[#242422] rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#4A6B5D] dark:text-[#7C9A82] shadow-2xs transition-colors cursor-pointer"
                           >
-                            <option value="NT">New Testament</option>
-                            <option value="OT">Old Testament</option>
-                          </select>
-                          <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#6B7280] dark:text-[#A1A19A]" />
+                            <span>
+                              {testamentFilter === "NT"
+                                ? "New Testament"
+                                : "Old Testament"}
+                            </span>
+                            <ChevronDown
+                              className={`w-3.5 h-3.5 transition-transform ${
+                                testamentMenuOpen ? "rotate-180" : ""
+                              }`}
+                            />
+                          </button>
+
+                          {testamentMenuOpen && (
+                            <div
+                              role="menu"
+                              className="absolute left-0 mt-1.5 w-44 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] shadow-lg py-1 z-20"
+                            >
+                              {(
+                                [
+                                  { id: "NT", label: "New Testament" },
+                                  { id: "OT", label: "Old Testament" },
+                                ] as const
+                              ).map((t) => {
+                                const active = testamentFilter === t.id;
+                                return (
+                                  <button
+                                    key={t.id}
+                                    type="button"
+                                    role="menuitemradio"
+                                    aria-checked={active}
+                                    onClick={() => {
+                                      setTestamentFilter(t.id);
+                                      setTestamentMenuOpen(false);
+                                    }}
+                                    className={`w-full text-left px-3 py-2 text-xs transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                                      active
+                                        ? "bg-[#EBF1EE]/70 dark:bg-[#202923] font-semibold text-[#4A6B5D] dark:text-[#7C9A82]"
+                                        : "text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#262623]"
+                                    }`}
+                                  >
+                                    <span>{t.label}</span>
+                                    {active && (
+                                      <Check className="w-3.5 h-3.5 shrink-0" />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
 
                         {/* Quick-select groups dropdown */}
@@ -441,7 +492,7 @@ function NewPlanFlowInner({
                             aria-haspopup="menu"
                             aria-expanded={groupMenuOpen}
                             onClick={() => setGroupMenuOpen((v) => !v)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:border-[#4A6B5D]/60 transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] hover:bg-[#F4F1EA] dark:hover:bg-[#242422] text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] shadow-2xs transition-colors cursor-pointer"
                           >
                             <span>Quick-select</span>
                             <ChevronDown
