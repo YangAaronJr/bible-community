@@ -1,20 +1,23 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { BookOpen, ArrowRight, Loader2 } from "lucide-react";
+import { BookOpen, ArrowRight, ArrowLeft, Loader2 } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import { createClient } from "@/lib/supabase/client";
 
-export default function LoginPage() {
+function LoginContent() {
   const router = useRouter();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const searchParams = useSearchParams();
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signin");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() =>
+    searchParams.get("error")
+  );
   const [message, setMessage] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -26,7 +29,19 @@ export default function LoginPage() {
     const supabase = createClient();
 
     try {
-      if (mode === "signup") {
+      if (mode === "forgot") {
+        const redirectTo = `${window.location.origin}/auth/callback?next=/reset-password`;
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+          email.trim(),
+          { redirectTo }
+        );
+
+        if (resetError) throw resetError;
+
+        setMessage(
+          "Password reset link sent! Check your email inbox (and spam folder) to choose a new password."
+        );
+      } else if (mode === "signup") {
         const cleanName = displayName.trim() || email.split("@")[0] || "Reader";
         const { data, error: signUpError } = await supabase.auth.signUp({
           email: email.trim(),
@@ -97,49 +112,72 @@ export default function LoginPage() {
             <BookOpen className="w-6 h-6" />
           </Link>
           <h1 className="text-2xl font-serif font-semibold text-[#1F2937]">
-            {mode === "signin" ? "Welcome Back" : "Join the Fellowship"}
+            {mode === "signin"
+              ? "Welcome Back"
+              : mode === "signup"
+              ? "Join the Fellowship"
+              : "Reset Password"}
           </h1>
           <p className="text-sm text-[#596579]">
             {mode === "signin"
               ? "Enter your quiet space for Scripture and small-group fellowship."
-              : "Create a private account—no public profiles, streaks, or noise."}
+              : mode === "signup"
+              ? "Create a private account—no public profiles, streaks, or noise."
+              : "Enter your email and we'll send you a link to choose a new password."}
           </p>
         </div>
 
         {/* Mode Toggle */}
-        <div className="grid grid-cols-2 gap-1 p-1 bg-[#F3EFEA] rounded-xl text-sm font-medium">
+        {mode !== "forgot" ? (
+          <div className="grid grid-cols-2 gap-1 p-1 bg-[#F3EFEA] rounded-xl text-sm font-medium">
+            <button
+              type="button"
+              onClick={() => {
+                setMode("signin");
+                setError(null);
+                setMessage(null);
+              }}
+              className={`py-2 rounded-lg transition-colors cursor-pointer ${
+                mode === "signin"
+                  ? "bg-white text-[#1F2937] shadow-2xs"
+                  : "text-[#596579] hover:text-[#1F2937]"
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("signup");
+                setError(null);
+                setMessage(null);
+              }}
+              className={`py-2 rounded-lg transition-colors cursor-pointer ${
+                mode === "signup"
+                  ? "bg-white text-[#1F2937] shadow-2xs"
+                  : "text-[#596579] hover:text-[#1F2937]"
+              }`}
+            >
+              Create Account
+            </button>
+          </div>
+        ) : (
           <button
             type="button"
             onClick={() => {
               setMode("signin");
               setError(null);
+              setMessage(null);
             }}
-            className={`py-2 rounded-lg transition-colors cursor-pointer ${
-              mode === "signin"
-                ? "bg-white text-[#1F2937] shadow-2xs"
-                : "text-[#596579] hover:text-[#1F2937]"
-            }`}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4B6F5B] hover:text-[#3D5A4A] transition-colors cursor-pointer"
           >
-            Sign In
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Sign In</span>
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMode("signup");
-              setError(null);
-            }}
-            className={`py-2 rounded-lg transition-colors cursor-pointer ${
-              mode === "signup"
-                ? "bg-white text-[#1F2937] shadow-2xs"
-                : "text-[#596579] hover:text-[#1F2937]"
-            }`}
-          >
-            Create Account
-          </button>
-        </div>
+        )}
 
         {error && (
-          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+          <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 text-xs text-red-700 dark:text-red-300">
             {error}
           </div>
         )}
@@ -181,20 +219,37 @@ export default function LoginPage() {
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-medium text-[#1F2937] mb-1">
-              Password
-            </label>
-            <input
-              type="password"
-              required
-              minLength={6}
-              placeholder="At least 6 characters"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-lg border border-[#E5E0D8] bg-[#FAF9F6] text-sm text-[#1F2937] focus:outline-none focus:border-[#4B6F5B]"
-            />
-          </div>
+          {mode !== "forgot" && (
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-medium text-[#1F2937]">
+                  Password
+                </label>
+                {mode === "signin" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("forgot");
+                      setError(null);
+                      setMessage(null);
+                    }}
+                    className="text-xs font-medium text-[#4B6F5B] hover:text-[#3D5A4A] transition-colors cursor-pointer"
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
+              <input
+                type="password"
+                required
+                minLength={6}
+                placeholder="At least 6 characters"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#E5E0D8] bg-[#FAF9F6] text-sm text-[#1F2937] focus:outline-none focus:border-[#4B6F5B]"
+              />
+            </div>
+          )}
 
           <button
             type="submit"
@@ -206,7 +261,11 @@ export default function LoginPage() {
             ) : (
               <>
                 <span>
-                  {mode === "signin" ? "Sign In" : "Create Private Account"}
+                  {mode === "signin"
+                    ? "Sign In"
+                    : mode === "signup"
+                    ? "Create Private Account"
+                    : "Send Reset Link"}
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </>
@@ -216,5 +275,13 @@ export default function LoginPage() {
       </div>
       </main>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <LoginContent />
+    </Suspense>
   );
 }
