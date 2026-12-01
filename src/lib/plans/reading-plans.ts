@@ -9,8 +9,14 @@ export interface ChapterRef {
   chapter: number;
 }
 
+export type PresetPlanId = "nt-90" | "gospels-psalms";
+
+export function isPresetPlanId(value: unknown): value is PresetPlanId {
+  return value === "nt-90" || value === "gospels-psalms";
+}
+
 export interface ReadingPlanPreset {
-  id: "nt-90" | "gospels-psalms";
+  id: PresetPlanId;
   title: string;
   subtitle: string;
   description: string;

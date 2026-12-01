@@ -6,6 +6,7 @@ import {
   encodeSharedCustomPlan,
   getNextUnreadChapters,
   getSharedPlanTitle,
+  isPresetPlanId,
   isRestDay,
   parseSharedPlan,
   READING_PLAN_PRESETS,
@@ -173,6 +174,13 @@ describe("reading-plans", () => {
           circleName: "Oak Fellowship",
         },
       ]);
+    });
+
+    it("validates preset plan IDs", () => {
+      expect(isPresetPlanId("nt-90")).toBe(true);
+      expect(isPresetPlanId("gospels-psalms")).toBe(true);
+      expect(isPresetPlanId("custom-123")).toBe(false);
+      expect(isPresetPlanId(null)).toBe(false);
     });
   });
 });

@@ -11,6 +11,7 @@ import {
   READING_PLAN_PRESETS,
   chapterKey,
   getNextUnreadChapters,
+  isPresetPlanId,
   isRestDay,
   resolveTrackSequence,
   type CustomScheduleSlot,
@@ -61,7 +62,7 @@ export default function JourneyPage() {
         setSelectedPresetId(savedPlan);
       }
 
-      const [{ data: rows }, { data: notes }, { data: sched }] =
+      const [{ data: rows }, { data: notes }, { data: sched }, { data: profileRow }] =
         await Promise.all([
           supabase
             .from("reading_progress")
@@ -83,9 +84,28 @@ export default function JourneyPage() {
             .order("created_at", { ascending: false })
             .limit(1)
             .maybeSingle(),
+          supabase
+            .from("profiles")
+            .select("active_plan_id")
+            .eq("id", user.id)
+            .maybeSingle(),
         ]);
 
       if (!active) return;
+
+      if (isPresetPlanId(profileRow?.active_plan_id)) {
+        setSelectedPresetId(profileRow.active_plan_id);
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.setItem(
+              "selected_reading_plan",
+              profileRow.active_plan_id
+            );
+          } catch {
+            // Ignore storage write errors
+          }
+        }
+      }
 
       setProgress(rows || []);
       setUserNotes(notes || []);
@@ -163,6 +183,30 @@ export default function JourneyPage() {
     return keys;
   }, [activeSchedule, progress, selectedPresetId]);
 
+  const plannedChapterKeys = useMemo(() => {
+    const keys = new Set<string>();
+    if (activeSchedule) {
+      const slots = Array.isArray(activeSchedule.schedule_items)
+        ? (activeSchedule.schedule_items as CustomScheduleSlot[])
+        : [];
+      for (const slot of slots) {
+        const seq = resolveTrackSequence(slot.track);
+        for (const ch of seq) {
+          keys.add(chapterKey(ch.book, ch.chapter));
+        }
+      }
+      return keys;
+    }
+
+    const preset =
+      READING_PLAN_PRESETS.find((p) => p.id === selectedPresetId) ||
+      READING_PLAN_PRESETS[0];
+    for (const ch of preset.sequence) {
+      keys.add(chapterKey(ch.book, ch.chapter));
+    }
+    return keys;
+  }, [activeSchedule, selectedPresetId]);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9F6] dark:bg-[#141413] text-[#1F2937] dark:text-[#F3F2EE] pb-24">
       <Navbar variant="inner" />
@@ -189,6 +233,7 @@ export default function JourneyPage() {
             completedByBook={completedByBook}
             notesByBookChapter={notesByBookChapter}
             todayChapterKeys={todayChapterKeys}
+            plannedChapterKeys={plannedChapterKeys}
           />
         )}
       </main>

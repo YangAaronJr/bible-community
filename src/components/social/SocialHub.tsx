@@ -17,6 +17,7 @@ import {
   OpenBookMark,
 } from "@/components/ui/MinimalIllustrations";
 import { createClient } from "@/lib/supabase/client";
+import { generateInviteCode } from "@/lib/circle/invite-code";
 
 interface AcceptedFriend {
   friendshipId: string;
@@ -41,15 +42,6 @@ interface SocialCircle {
 }
 
 type ActiveDrawer = "add-friend" | "create-circle" | "join-circle" | null;
-
-function generateInviteCode(): string {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let code = "";
-  for (let i = 0; i < 6; i++) {
-    code += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return code;
-}
 
 function AvatarCircle({
   name,

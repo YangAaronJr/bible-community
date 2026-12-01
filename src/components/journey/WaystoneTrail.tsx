@@ -19,13 +19,77 @@ interface WaystoneTrailProps {
   completedByBook: Map<string, Set<number>>;
   notesByBookChapter: Map<string, PrivateVerseNote[]>;
   todayChapterKeys: Set<string>;
+  plannedChapterKeys: Set<string>;
 }
+
+type TrailNodeState = "today" | "complete" | "active" | "planned" | "untouched";
 
 interface TrailPoint {
   id: string;
   label: string;
   sublabel?: string;
-  state: "today" | "complete" | "active" | "untouched";
+  state: TrailNodeState;
+}
+
+function getConnectorStyle(
+  fromState: TrailNodeState,
+  toState: TrailNodeState,
+  dashPattern: string
+): { className: string; dashArray?: string } {
+  if (toState === "today") {
+    return {
+      className: "stroke-[#8B6B9E]/75 dark:stroke-[#B194C4]/75",
+    };
+  }
+  if (
+    fromState !== "untouched" &&
+    (toState === "complete" || toState === "active")
+  ) {
+    return {
+      className: "stroke-[#8FA89B] dark:stroke-[#63826A]",
+    };
+  }
+  if (
+    toState === "planned" ||
+    (fromState === "planned" && toState !== "untouched")
+  ) {
+    return {
+      className: "stroke-[#D4A03C]/70 dark:stroke-[#E2B354]/70",
+    };
+  }
+  return {
+    className: "stroke-[#D8D2C5] dark:stroke-[#3A3935]",
+    dashArray: dashPattern,
+  };
+}
+
+function getNodeCircleClass(state: TrailNodeState): string {
+  switch (state) {
+    case "today":
+      return "bg-[#8B6B9E] dark:bg-[#B194C4] ring-4 ring-[#F3EDF7] dark:ring-[#2D2433]";
+    case "complete":
+      return "bg-[#6C8879] dark:bg-[#7C9A82] border-2 border-[#6C8879] dark:border-[#7C9A82]";
+    case "active":
+      return "bg-[#6C8879] dark:bg-[#7C9A82] ring-4 ring-[#EBF1EE] dark:ring-[#212B25]";
+    case "planned":
+      return "bg-[#E8C987] dark:bg-[#C99B3B] border-2 border-[#D4A03C] dark:border-[#E2B354]";
+    case "untouched":
+      return "bg-[#EDE8DF] dark:bg-[#252522] border-2 border-[#C8BFB0] dark:border-[#4A4842]";
+  }
+}
+
+function getNodeLabelClass(state: TrailNodeState): string {
+  switch (state) {
+    case "today":
+      return "text-[#705283] dark:text-[#C4AAD6] font-medium";
+    case "planned":
+      return "text-[#8B621B] dark:text-[#E2B354] group-hover:text-[#9A6714] dark:group-hover:text-[#F0C86B]";
+    case "untouched":
+      return "text-[#9A9284] dark:text-[#6E6B63] group-hover:text-[#6B7280] dark:group-hover:text-[#A3A19A]";
+    case "complete":
+    case "active":
+      return "text-[#1F2937] dark:text-[#F3F2EE] group-hover:text-[#4A6B5D] dark:group-hover:text-[#7C9A82]";
+  }
 }
 
 const SVG_WIDTH = 320;
@@ -76,11 +140,7 @@ function SCurveTrail({
           const d = `M ${from.x} ${from.y} C ${from.x} ${midY1}, ${to.x} ${midY2}, ${to.x} ${to.y}`;
 
           const next = points[idx + 1];
-          const isTrodden =
-            point.state !== "untouched" && next.state !== "untouched";
-          const isLeadingToActive =
-            point.state !== "untouched" &&
-            (next.state === "active" || next.state === "today");
+          const connector = getConnectorStyle(point.state, next.state, "5 7");
 
           return (
             <path
@@ -89,16 +149,8 @@ function SCurveTrail({
               fill="none"
               strokeWidth={2.5}
               strokeLinecap="round"
-              strokeDasharray={
-                isTrodden || isLeadingToActive ? undefined : "5 7"
-              }
-              className={
-                next.state === "today"
-                  ? "stroke-[#D4A03C]/75 dark:stroke-[#E2B354]/75"
-                  : isTrodden || isLeadingToActive
-                  ? "stroke-[#8FA89B] dark:stroke-[#63826A]"
-                  : "stroke-[#D8D2C5] dark:stroke-[#3A3935]"
-              }
+              strokeDasharray={connector.dashArray}
+              className={connector.className}
             />
           );
         })}
@@ -131,7 +183,7 @@ function SCurveTrail({
               {point.state === "today" ? (
                 <span
                   aria-hidden="true"
-                  className="absolute w-11 h-11 rounded-full bg-[#D4A03C]/25 dark:bg-[#E2B354]/25 blur-[2px] transition-transform group-hover:scale-110"
+                  className="absolute w-11 h-11 rounded-full bg-[#8B6B9E]/25 dark:bg-[#B194C4]/25 blur-[2px] transition-transform group-hover:scale-110"
                 />
               ) : point.state === "active" ? (
                 <span
@@ -142,15 +194,9 @@ function SCurveTrail({
 
               {/* Stone circle */}
               <span
-                className={`relative z-10 w-7 h-7 rounded-full transition-transform group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-[#4A6B5D]/50 ${
-                  point.state === "today"
-                    ? "bg-[#D4A03C] dark:bg-[#E2B354] ring-4 ring-[#FBF3DB] dark:ring-[#3A2E14]"
-                    : point.state === "complete"
-                    ? "bg-[#6C8879] dark:bg-[#7C9A82] border-2 border-[#6C8879] dark:border-[#7C9A82]"
-                    : point.state === "active"
-                    ? "bg-[#6C8879] dark:bg-[#7C9A82] ring-4 ring-[#EBF1EE] dark:ring-[#212B25]"
-                    : "bg-[#EDE8DF] dark:bg-[#252522] border-2 border-[#C8BFB0] dark:border-[#4A4842]"
-                }`}
+                className={`relative z-10 w-7 h-7 rounded-full transition-transform group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-[#4A6B5D]/50 ${getNodeCircleClass(
+                  point.state
+                )}`}
               />
 
               {/* Minimalist label */}
@@ -159,13 +205,7 @@ function SCurveTrail({
                   labelOnRight
                     ? "left-10 text-left"
                     : "right-10 text-right"
-                } ${
-                  point.state === "today"
-                    ? "text-[#9A6714] dark:text-[#E2B354] font-medium"
-                    : point.state === "untouched"
-                    ? "text-[#9A9284] dark:text-[#6E6B63] group-hover:text-[#6B7280] dark:group-hover:text-[#A3A19A]"
-                    : "text-[#1F2937] dark:text-[#F3F2EE] group-hover:text-[#4A6B5D] dark:group-hover:text-[#7C9A82]"
-                }`}
+                } ${getNodeLabelClass(point.state)}`}
               >
                 {point.label}
                 {point.sublabel && (
@@ -186,6 +226,7 @@ export default function WaystoneTrail({
   completedByBook,
   notesByBookChapter,
   todayChapterKeys,
+  plannedChapterKeys,
 }: WaystoneTrailProps) {
   const router = useRouter();
   const trailRef = useRef<HTMLDivElement | null>(null);
@@ -196,6 +237,12 @@ export default function WaystoneTrail({
   for (const key of todayChapterKeys) {
     const [bookName] = key.split("::");
     if (bookName) todayBooks.add(bookName);
+  }
+
+  const plannedBooks = new Set<string>();
+  for (const key of plannedChapterKeys) {
+    const [bookName] = key.split("::");
+    if (bookName) plannedBooks.add(bookName);
   }
 
   const [selectedMovementId, setSelectedMovementId] = useState<string | null>(
@@ -428,6 +475,7 @@ export default function WaystoneTrail({
     const isComplete =
       stats.totalChapters > 0 && stats.readChapters >= stats.totalChapters;
     const isActive = stats.readChapters > 0 && !isComplete;
+    const isPlanned = movement.books.some((b) => plannedBooks.has(b.name));
 
     let sublabel: string | undefined;
     if (isToday) {
@@ -462,6 +510,8 @@ export default function WaystoneTrail({
         ? "complete"
         : isActive
         ? "active"
+        : isPlanned
+        ? "planned"
         : "untouched",
     };
   });
@@ -474,6 +524,7 @@ export default function WaystoneTrail({
         const isToday = todayBooks.has(book.name);
         const isComplete = readCount >= book.chapters;
         const isActive = readCount > 0 && !isComplete;
+        const isPlanned = plannedBooks.has(book.name);
 
         let sublabel: string | undefined;
         if (isToday) {
@@ -498,6 +549,8 @@ export default function WaystoneTrail({
             ? "complete"
             : isActive
             ? "active"
+            : isPlanned
+            ? "planned"
             : "untouched",
         };
       })
@@ -605,11 +658,18 @@ export default function WaystoneTrail({
         <ol className="mx-auto max-w-[340px] pt-2 space-y-0">
           {Array.from({ length: activeBook.chapters }, (_, i) => i + 1).map(
             (chapter, idx) => {
-              const isRead =
-                completedByBook.get(activeBook.name)?.has(chapter) ?? false;
-              const isToday = todayChapterKeys.has(
-                chapterKey(activeBook.name, chapter)
-              );
+              const getChapterState = (ch: number): TrailNodeState => {
+                const key = chapterKey(activeBook.name, ch);
+                if (todayChapterKeys.has(key)) return "today";
+                if (completedByBook.get(activeBook.name)?.has(ch)) {
+                  return "complete";
+                }
+                if (plannedChapterKeys.has(key)) return "planned";
+                return "untouched";
+              };
+
+              const chapterState = getChapterState(chapter);
+              const isToday = chapterState === "today";
               const notes =
                 notesByBookChapter.get(`${activeBook.name}:${chapter}`) ?? [];
               const readerHref = `/reader?book=${encodeURIComponent(
@@ -617,6 +677,13 @@ export default function WaystoneTrail({
               )}&chapter=${chapter}`;
               const isEven = idx % 2 === 0;
               const isLast = chapter === activeBook.chapters;
+              const connector = !isLast
+                ? getConnectorStyle(
+                    chapterState,
+                    getChapterState(chapter + 1),
+                    "4 6"
+                  )
+                : null;
 
               return (
                 <li key={chapter} className="flex flex-col items-center">
@@ -638,28 +705,18 @@ export default function WaystoneTrail({
                         {isToday && (
                           <span
                             aria-hidden="true"
-                            className="absolute w-10 h-10 rounded-full bg-[#D4A03C]/25 dark:bg-[#E2B354]/25 blur-[2px] transition-transform group-hover:scale-110"
+                            className="absolute w-10 h-10 rounded-full bg-[#8B6B9E]/25 dark:bg-[#B194C4]/25 blur-[2px] transition-transform group-hover:scale-110"
                           />
                         )}
                         <span
-                          className={`relative z-10 w-6 h-6 rounded-full transition-transform group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-[#4A6B5D]/50 ${
-                            isToday
-                              ? "bg-[#D4A03C] dark:bg-[#E2B354] ring-4 ring-[#FBF3DB] dark:ring-[#3A2E14]"
-                              : isRead
-                              ? "bg-[#6C8879] dark:bg-[#7C9A82]"
-                              : "bg-[#EDE8DF] dark:bg-[#252522] border-2 border-[#C8BFB0] dark:border-[#4A4842]"
-                          }`}
+                          className={`relative z-10 w-6 h-6 rounded-full transition-transform group-hover:scale-110 group-focus-visible:ring-2 group-focus-visible:ring-[#4A6B5D]/50 ${getNodeCircleClass(
+                            chapterState
+                          )}`}
                         />
                         <span
                           className={`absolute top-1/2 -translate-y-1/2 whitespace-nowrap font-serif text-[15px] transition-colors ${
                             isEven ? "left-9 text-left" : "right-9 text-right"
-                          } ${
-                            isToday
-                              ? "text-[#9A6714] dark:text-[#E2B354] font-medium"
-                              : isRead
-                              ? "text-[#1F2937] dark:text-[#F3F2EE] group-hover:text-[#4A6B5D] dark:group-hover:text-[#7C9A82]"
-                              : "text-[#9A9284] dark:text-[#6E6B63] group-hover:text-[#1F2937] dark:group-hover:text-[#F3F2EE]"
-                          }`}
+                          } ${getNodeLabelClass(chapterState)}`}
                         >
                           {activeBook.name} {chapter}
                         </span>
@@ -688,7 +745,7 @@ export default function WaystoneTrail({
                   </div>
 
                   {/* Organic curved connector to next chapter */}
-                  {!isLast && (
+                  {!isLast && connector && (
                     <svg
                       viewBox="0 0 80 36"
                       className="w-20 h-9 pointer-events-none"
@@ -703,12 +760,8 @@ export default function WaystoneTrail({
                         fill="none"
                         strokeWidth={2}
                         strokeLinecap="round"
-                        strokeDasharray={isRead ? undefined : "4 6"}
-                        className={
-                          isRead
-                            ? "stroke-[#8FA89B] dark:stroke-[#63826A]"
-                            : "stroke-[#D8D2C5] dark:stroke-[#3A3935]"
-                        }
+                        strokeDasharray={connector.dashArray}
+                        className={connector.className}
                       />
                     </svg>
                   )}
