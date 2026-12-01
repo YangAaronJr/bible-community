@@ -14,18 +14,21 @@ export type Database = {
           id: string;
           display_name: string;
           avatar_url: string | null;
+          active_plan_id: "nt-90" | "gospels-psalms" | null;
           created_at: string;
         };
         Insert: {
           id: string;
           display_name: string;
           avatar_url?: string | null;
+          active_plan_id?: "nt-90" | "gospels-psalms" | null;
           created_at?: string;
         };
         Update: {
           id?: string;
           display_name?: string;
           avatar_url?: string | null;
+          active_plan_id?: "nt-90" | "gospels-psalms" | null;
           created_at?: string;
         };
         Relationships: [];

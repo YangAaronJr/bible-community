@@ -20,6 +20,7 @@ import {
   chapterKey,
   combineDailyReadings,
   getNextUnreadChapters,
+  isPresetPlanId,
   isRestDay,
   parseSharedPlan,
   resolveTrackSequence,
@@ -153,24 +154,42 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
     };
   }
 
-  const { data: progressRows } = await supabase
-    .from("reading_progress")
-    .select("book, chapter, read_in_physical_bible")
-    .eq("user_id", user.id);
+  const [{ data: progressRows }, { data: activeSched }, { data: profileRow }] =
+    await Promise.all([
+      supabase
+        .from("reading_progress")
+        .select("book, chapter, read_in_physical_bible")
+        .eq("user_id", user.id),
+      supabase
+        .from("custom_schedules")
+        .select("title, rest_days, schedule_items")
+        .eq("user_id", user.id)
+        .eq("is_active", true)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("profiles")
+        .select("active_plan_id")
+        .eq("id", user.id)
+        .maybeSingle(),
+    ]);
+
+  if (isPresetPlanId(profileRow?.active_plan_id)) {
+    planId = profileRow.active_plan_id;
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("selected_reading_plan", planId);
+      } catch {
+        // Ignore storage write errors
+      }
+    }
+  }
 
   const map = new Map<string, ProgressEntry>();
   for (const row of progressRows || []) {
     map.set(chapterKey(row.book, row.chapter), row);
   }
-
-  const { data: activeSched } = await supabase
-    .from("custom_schedules")
-    .select("title, rest_days, schedule_items")
-    .eq("user_id", user.id)
-    .eq("is_active", true)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
 
   const activeCustomSchedule: CustomScheduleState | null = activeSched
     ? {

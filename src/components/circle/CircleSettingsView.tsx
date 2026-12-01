@@ -12,6 +12,9 @@ import {
   Loader2,
   LogOut,
   RefreshCw,
+  RotateCw,
+  UserMinus,
+  Users,
 } from "lucide-react";
 import { getInitials } from "@/components/ui/Navbar";
 import QuietPageHeader from "@/components/ui/QuietPageHeader";
@@ -19,10 +22,12 @@ import NewPlanFlow, { type NewPlanResult } from "@/components/plans/NewPlanFlow"
 import {
   encodeSharedCustomPlan,
   getSharedPlanTitle,
+  isPresetPlanId,
   parseSharedPlan,
   WEEKDAYS,
   type CustomScheduleSlot,
 } from "@/lib/plans/reading-plans";
+import { generateInviteCode } from "@/lib/circle/invite-code";
 import type { Json } from "@/lib/types/database";
 import { extractStorageObjectPath } from "@/lib/storage/paths";
 import { createClient } from "@/lib/supabase/client";
@@ -31,8 +36,17 @@ interface CircleSettingsData {
   id: string;
   name: string;
   invite_code: string;
+  created_by: string;
   avatar_url: string | null;
   shared_plan_id: string | null;
+}
+
+interface CircleMemberRow {
+  user_id: string;
+  role: "member" | "leader";
+  joined_at: string;
+  display_name: string;
+  avatar_url: string | null;
 }
 
 export default function CircleSettingsView({
@@ -62,6 +76,16 @@ export default function CircleSettingsView({
   const [syncingMyPlan, setSyncingMyPlan] = useState(false);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [leavingCircle, setLeavingCircle] = useState(false);
+  const [confirmingRotate, setConfirmingRotate] = useState(false);
+  const [rotatingCode, setRotatingCode] = useState(false);
+  const [members, setMembers] = useState<CircleMemberRow[]>([]);
+  const [currentUserRole, setCurrentUserRole] = useState<"member" | "leader">(
+    "member"
+  );
+  const [confirmingRemoveId, setConfirmingRemoveId] = useState<string | null>(
+    null
+  );
+  const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [feedback, setFeedback] = useState<{
@@ -91,27 +115,42 @@ export default function CircleSettingsView({
     }
     setUserId(uid);
 
-    const [{ data: membership }, { data: circleRow }, { data: activeCustom }] =
-      await Promise.all([
-        supabase
-          .from("circle_members")
-          .select("circle_id")
-          .eq("circle_id", circleId)
-          .eq("user_id", uid)
-          .maybeSingle(),
-        supabase
-          .from("circles")
-          .select("id, name, invite_code, avatar_url, shared_plan_id")
-          .eq("id", circleId)
-          .maybeSingle(),
-        supabase
-          .from("custom_schedules")
-          .select("id, title, schedule_items")
-          .eq("user_id", uid)
-          .eq("is_active", true)
-          .limit(1)
-          .maybeSingle(),
-      ]);
+    const [
+      { data: membership },
+      { data: circleRow },
+      { data: activeCustom },
+      { data: profileRow },
+      { data: memberRows },
+    ] = await Promise.all([
+      supabase
+        .from("circle_members")
+        .select("circle_id, role")
+        .eq("circle_id", circleId)
+        .eq("user_id", uid)
+        .maybeSingle(),
+      supabase
+        .from("circles")
+        .select("id, name, invite_code, created_by, avatar_url, shared_plan_id")
+        .eq("id", circleId)
+        .maybeSingle(),
+      supabase
+        .from("custom_schedules")
+        .select("id, title, schedule_items")
+        .eq("user_id", uid)
+        .eq("is_active", true)
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("profiles")
+        .select("active_plan_id")
+        .eq("id", uid)
+        .maybeSingle(),
+      supabase
+        .from("circle_members")
+        .select("user_id, role, joined_at")
+        .eq("circle_id", circleId)
+        .order("joined_at", { ascending: true }),
+    ]);
 
     if (!membership || !circleRow) {
       setCircle(null);
@@ -120,10 +159,37 @@ export default function CircleSettingsView({
     }
 
     setCircle(circleRow);
+    setCurrentUserRole(membership.role);
     setNameInput(circleRow.name);
     setAvatarUrl(circleRow.avatar_url);
     const planVal = circleRow.shared_plan_id || "";
     setSharedPlanId(planVal);
+
+    const memberIds = (memberRows || []).map((m) => m.user_id);
+    if (memberIds.length > 0) {
+      const { data: profilesData } = await supabase
+        .from("profiles")
+        .select("id, display_name, avatar_url")
+        .in("id", memberIds);
+
+      const profileMap = new Map(
+        (profilesData || []).map((p) => [p.id, p])
+      );
+      setMembers(
+        (memberRows || []).map((m) => {
+          const p = profileMap.get(m.user_id);
+          return {
+            user_id: m.user_id,
+            role: m.role,
+            joined_at: m.joined_at,
+            display_name: p?.display_name || "Member",
+            avatar_url: p?.avatar_url ?? null,
+          };
+        })
+      );
+    } else {
+      setMembers([]);
+    }
 
     if (typeof window !== "undefined" && planVal) {
       const parsedShared = parseSharedPlan(planVal);
@@ -140,8 +206,10 @@ export default function CircleSettingsView({
           (items[0]?.chaptersPerDay || 1) === parsedShared.custom.chaptersPerDay;
         setMyPlanSynced(matchesCustom);
       } else {
-        const localPlan = localStorage.getItem("selected_reading_plan");
-        setMyPlanSynced(!activeCustom && localPlan === planVal);
+        const activePlan = isPresetPlanId(profileRow?.active_plan_id)
+          ? profileRow.active_plan_id
+          : localStorage.getItem("selected_reading_plan");
+        setMyPlanSynced(!activeCustom && activePlan === planVal);
       }
     } else {
       setMyPlanSynced(false);
@@ -315,11 +383,18 @@ export default function CircleSettingsView({
         if (typeof window !== "undefined") {
           localStorage.setItem("selected_reading_plan", parsed.preset.id);
         }
-        const { error } = await supabase
-          .from("custom_schedules")
-          .update({ is_active: false })
-          .eq("user_id", userId);
-        if (error) throw error;
+        const [{ error: profileErr }, { error: schedErr }] = await Promise.all([
+          supabase
+            .from("profiles")
+            .update({ active_plan_id: parsed.preset.id })
+            .eq("id", userId),
+          supabase
+            .from("custom_schedules")
+            .update({ is_active: false })
+            .eq("user_id", userId),
+        ]);
+        if (profileErr) throw profileErr;
+        if (schedErr) throw schedErr;
       } else {
         const { error: deactivateErr } = await supabase
           .from("custom_schedules")
@@ -359,6 +434,60 @@ export default function CircleSettingsView({
     } finally {
       setSyncingMyPlan(false);
     }
+  }
+
+  async function handleRotateInviteCode() {
+    if (!circle) return;
+    setRotatingCode(true);
+    setFeedback(null);
+
+    const supabase = createClient();
+    const nextCode = generateInviteCode(circle.invite_code);
+    const { error } = await supabase
+      .from("circles")
+      .update({ invite_code: nextCode })
+      .eq("id", circle.id);
+
+    setRotatingCode(false);
+    setConfirmingRotate(false);
+    if (error) {
+      setFeedback({ type: "error", text: error.message });
+      return;
+    }
+
+    setCircle((prev) => (prev ? { ...prev, invite_code: nextCode } : prev));
+    setFeedback({
+      type: "success",
+      text: "Invite code rotated. Previous code is no longer valid.",
+    });
+    onCircleUpdated?.();
+  }
+
+  async function handleRemoveMember(member: CircleMemberRow) {
+    if (!circle) return;
+    setRemovingMemberId(member.user_id);
+    setFeedback(null);
+
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("circle_members")
+      .delete()
+      .eq("circle_id", circle.id)
+      .eq("user_id", member.user_id);
+
+    setRemovingMemberId(null);
+    setConfirmingRemoveId(null);
+    if (error) {
+      setFeedback({ type: "error", text: error.message });
+      return;
+    }
+
+    setMembers((prev) => prev.filter((m) => m.user_id !== member.user_id));
+    setFeedback({
+      type: "success",
+      text: `Removed ${member.display_name} from ${circle.name}.`,
+    });
+    onCircleUpdated?.();
   }
 
   async function handleLeaveCircle() {
@@ -465,10 +594,10 @@ export default function CircleSettingsView({
       )}
 
       {/* 1. Circle Avatar & Name */}
-      <section className="bg-white border border-[#E6E1D6] rounded-2xl p-5 space-y-4">
+      <section className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-5 space-y-4">
         <div className="flex items-center gap-4">
           <label className="relative cursor-pointer group shrink-0">
-            <div className="w-16 h-16 rounded-full overflow-hidden ring-2 ring-[#E6E1D6] dark:ring-[#2E2E2B] group-hover:ring-[#4A6B5D] bg-[#DDE6E1] dark:bg-[#212B25] text-[#4A6B5D] flex items-center justify-center font-editorial text-lg font-semibold transition-all">
+            <div className="w-16 h-16 rounded-full overflow-hidden ring-2 ring-[#E6E1D6] dark:ring-[#2E2E2B] group-hover:ring-[#4A6B5D] bg-[#DDE6E1] dark:bg-[#212B25] text-[#4A6B5D] dark:text-[#7C9A82] flex items-center justify-center font-editorial text-lg font-semibold transition-all">
               {avatarUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -497,10 +626,10 @@ export default function CircleSettingsView({
           </label>
 
           <div className="min-w-0 flex-1">
-            <p className="font-editorial text-lg font-medium text-[#1F2937] truncate">
+            <p className="font-editorial text-lg font-medium text-[#1F2937] dark:text-[#F3F2EE] truncate">
               {circle.name}
             </p>
-            <p className="text-[11px] text-[#4A6B5D] font-medium mt-0.5">
+            <p className="text-[11px] text-[#4A6B5D] dark:text-[#7C9A82] font-medium mt-0.5">
               Tap avatar to upload circle photo
             </p>
           </div>
@@ -513,7 +642,7 @@ export default function CircleSettingsView({
             value={nameInput}
             onChange={(e) => setNameInput(e.target.value)}
             placeholder="Circle name"
-            className="flex-1 px-3.5 py-2 rounded-xl border border-[#E6E1D6] bg-[#FAF9F6] text-xs text-[#1F2937] focus:outline-none focus:border-[#4A6B5D]"
+            className="flex-1 px-3.5 py-2 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] text-xs text-[#1F2937] dark:text-[#F3F2EE] focus:outline-none focus:border-[#4A6B5D] dark:focus:border-[#7C9A82]"
           />
           <button
             type="submit"
@@ -526,12 +655,25 @@ export default function CircleSettingsView({
       </section>
 
       {/* 2. Invite Code */}
-      <section className="bg-white border border-[#E6E1D6] rounded-2xl p-5 space-y-3">
-        <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-          Circle Invite Code
-        </span>
-        <div className="flex items-center justify-between bg-[#F4F1EA] border border-[#E6E1D6] rounded-xl px-3.5 py-2.5">
-          <span className="font-mono text-sm font-semibold tracking-widest text-[#1F2937]">
+      <section className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#A1A19A]">
+            Circle Invite Code
+          </span>
+          {(circle.created_by === userId || currentUserRole === "leader") &&
+            !confirmingRotate && (
+              <button
+                type="button"
+                onClick={() => setConfirmingRotate(true)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#4A6B5D] dark:text-[#7C9A82] hover:underline cursor-pointer"
+              >
+                <RotateCw className="w-3 h-3" />
+                <span>Rotate Code</span>
+              </button>
+            )}
+        </div>
+        <div className="flex items-center justify-between bg-[#F4F1EA] dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-xl px-3.5 py-2.5">
+          <span className="font-mono text-sm font-semibold tracking-widest text-[#1F2937] dark:text-[#F3F2EE]">
             {circle.invite_code}
           </span>
           <button
@@ -545,7 +687,7 @@ export default function CircleSettingsView({
                 copiedTimerRef.current = null;
               }, 2000);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#E6E1D6] text-xs font-semibold text-[#4A6B5D] hover:bg-[#EBF1EE] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] text-xs font-semibold text-[#4A6B5D] dark:text-[#7C9A82] hover:bg-[#EBF1EE] dark:hover:bg-[#202923] transition-colors cursor-pointer"
           >
             {copiedCode ? (
               <>
@@ -560,6 +702,39 @@ export default function CircleSettingsView({
             )}
           </button>
         </div>
+
+        {confirmingRotate && (
+          <div className="p-3 rounded-xl bg-[#FAF9F6] dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2C2C28] space-y-2.5">
+            <p className="text-xs text-[#6B7280] dark:text-[#A1A19A] leading-relaxed">
+              Generate a new invite code? The current code{" "}
+              <span className="font-mono font-semibold text-[#1F2937] dark:text-[#F3F2EE]">
+                {circle.invite_code}
+              </span>{" "}
+              will stop working immediately.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={rotatingCode}
+                onClick={() => setConfirmingRotate(false)}
+                className="py-2 px-3 rounded-lg bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] transition-colors cursor-pointer disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={rotatingCode}
+                onClick={handleRotateInviteCode}
+                className="py-2 px-3 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {rotatingCode && (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                )}
+                <span>{rotatingCode ? "Rotating..." : "Confirm Rotate"}</span>
+              </button>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 3. Shared Reading Plan */}
@@ -653,8 +828,110 @@ export default function CircleSettingsView({
         onComplete={handleNewCirclePlanComplete}
       />
 
-      {/* 4. Leave Circle */}
-      <section className="bg-white border border-[#E6E1D6] rounded-2xl p-5 space-y-3">
+      {/* 4. Members */}
+      <section className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-5 space-y-3.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-[#4A6B5D] dark:text-[#7C9A82]" />
+            <h2 className="font-editorial text-base font-semibold text-[#1F2937] dark:text-[#F3F2EE]">
+              Members ({members.length})
+            </h2>
+          </div>
+        </div>
+
+        <div className="divide-y divide-[#F0ECE3] dark:divide-[#2C2C28]">
+          {members.map((member) => {
+            const isCreator = member.user_id === circle.created_by;
+            const isSelf = member.user_id === userId;
+            const isAdmin =
+              circle.created_by === userId || currentUserRole === "leader";
+            const canRemove = isAdmin && !isSelf && !isCreator;
+            const isConfirming = confirmingRemoveId === member.user_id;
+            const isRemoving = removingMemberId === member.user_id;
+
+            return (
+              <div key={member.user_id} className="py-2.5 first:pt-0 last:pb-0 space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-full overflow-hidden bg-[#DDE6E1] dark:bg-[#212B25] text-[#4A6B5D] dark:text-[#7C9A82] flex items-center justify-center text-xs font-semibold shrink-0">
+                      {member.avatar_url ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={member.avatar_url}
+                          alt={member.display_name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        getInitials(member.display_name)
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] truncate">
+                        {member.display_name}
+                        {isSelf ? " (You)" : ""}
+                      </p>
+                      <p className="text-[11px] text-[#6B7280] dark:text-[#A1A19A]">
+                        {isCreator
+                          ? "Creator"
+                          : member.role === "leader"
+                          ? "Leader"
+                          : "Member"}
+                      </p>
+                    </div>
+                  </div>
+
+                  {canRemove && !isConfirming && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingRemoveId(member.user_id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] text-[11px] font-medium text-[#6B7280] dark:text-[#A1A19A] hover:text-red-600 dark:hover:text-red-400 hover:border-red-200 dark:hover:border-red-900/50 transition-colors cursor-pointer shrink-0"
+                    >
+                      <UserMinus className="w-3 h-3" />
+                      <span>Remove</span>
+                    </button>
+                  )}
+                </div>
+
+                {isConfirming && (
+                  <div className="p-3 rounded-xl bg-[#FAF9F6] dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2C2C28] space-y-2">
+                    <p className="text-xs text-[#6B7280] dark:text-[#A1A19A]">
+                      Remove{" "}
+                      <strong className="text-[#1F2937] dark:text-[#F3F2EE]">
+                        {member.display_name}
+                      </strong>{" "}
+                      from {circle.name}?
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={isRemoving}
+                        onClick={() => setConfirmingRemoveId(null)}
+                        className="py-1.5 px-3 rounded-lg bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isRemoving}
+                        onClick={() => handleRemoveMember(member)}
+                        className="py-1.5 px-3 rounded-lg bg-red-600 hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                      >
+                        {isRemoving && (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        )}
+                        <span>{isRemoving ? "Removing..." : "Confirm Remove"}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 5. Leave Circle */}
+      <section className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-5 space-y-3">
         {!confirmingLeave ? (
           <button
             type="button"
@@ -666,16 +943,19 @@ export default function CircleSettingsView({
           </button>
         ) : (
           <div className="space-y-3">
-            <p className="text-xs text-[#6B7280] leading-relaxed">
-              Leave <strong className="text-[#1F2937]">{circle.name}</strong>?
-              You will need an invite code to rejoin later.
+            <p className="text-xs text-[#6B7280] dark:text-[#A1A19A] leading-relaxed">
+              Leave{" "}
+              <strong className="text-[#1F2937] dark:text-[#F3F2EE]">
+                {circle.name}
+              </strong>
+              ? You will need an invite code to rejoin later.
             </p>
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 disabled={leavingCircle}
                 onClick={() => setConfirmingLeave(false)}
-                className="py-2.5 px-4 rounded-xl bg-[#F4F1EA] hover:bg-[#EAE5DA] border border-[#E6E1D6] text-xs font-medium text-[#1F2937] transition-colors cursor-pointer disabled:opacity-60"
+                className="py-2.5 px-4 rounded-xl bg-[#F4F1EA] dark:bg-[#252522] hover:bg-[#EAE5DA] dark:hover:bg-[#2E2E2B] border border-[#E6E1D6] dark:border-[#2C2C28] text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] transition-colors cursor-pointer disabled:opacity-60"
               >
                 Cancel
               </button>

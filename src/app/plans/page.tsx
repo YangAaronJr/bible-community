@@ -21,6 +21,7 @@ import {
   READING_PLAN_PRESETS,
   WEEKDAYS,
   chapterKey,
+  isPresetPlanId,
   parseSharedPlan,
   resolveTrackSequence,
   type ChapterRef,
@@ -122,22 +123,38 @@ export default function PlansPage() {
       setPlanId(saved);
     }
 
-    const [{ data: rows }, { data: schedRows }, { data: memberRows }] =
-      await Promise.all([
-        supabase
-          .from("reading_progress")
-          .select("book, chapter")
-          .eq("user_id", user.id),
-        supabase
-          .from("custom_schedules")
-          .select("id, title, rest_days, schedule_items, is_active")
-          .eq("user_id", user.id)
-          .order("created_at", { ascending: false }),
-        supabase
-          .from("circle_members")
-          .select("circles ( id, name, shared_plan_id )")
-          .eq("user_id", user.id),
-      ]);
+    const [
+      { data: rows },
+      { data: schedRows },
+      { data: memberRows },
+      { data: profileRow },
+    ] = await Promise.all([
+      supabase
+        .from("reading_progress")
+        .select("book, chapter")
+        .eq("user_id", user.id),
+      supabase
+        .from("custom_schedules")
+        .select("id, title, rest_days, schedule_items, is_active")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("circle_members")
+        .select("circles ( id, name, shared_plan_id )")
+        .eq("user_id", user.id),
+      supabase
+        .from("profiles")
+        .select("active_plan_id")
+        .eq("id", user.id)
+        .maybeSingle(),
+    ]);
+
+    if (isPresetPlanId(profileRow?.active_plan_id)) {
+      setPlanId(profileRow.active_plan_id);
+      if (typeof window !== "undefined") {
+        localStorage.setItem("selected_reading_plan", profileRow.active_plan_id);
+      }
+    }
 
     const set = new Set<string>();
     for (const r of rows || []) {
@@ -194,10 +211,16 @@ export default function PlansPage() {
     }
     if (userId) {
       const supabase = createClient();
-      await supabase
-        .from("custom_schedules")
-        .update({ is_active: false })
-        .eq("user_id", userId);
+      await Promise.all([
+        supabase
+          .from("profiles")
+          .update({ active_plan_id: id })
+          .eq("id", userId),
+        supabase
+          .from("custom_schedules")
+          .update({ is_active: false })
+          .eq("user_id", userId),
+      ]);
       await loadPlans();
     }
     setSwitchOpen(false);
