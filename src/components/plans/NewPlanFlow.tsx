@@ -83,23 +83,26 @@ function NewPlanFlowInner({
   const [customPaceInput, setCustomPaceInput] = useState("6");
   const [restDays, setRestDays] = useState<number[]>([]);
 
+  const [groupMenuOpen, setGroupMenuOpen] = useState(false);
   const [bookMenuOpen, setBookMenuOpen] = useState(false);
   const [restDropdownOpen, setRestDropdownOpen] = useState(false);
+  const groupMenuRef = useRef<HTMLDivElement>(null);
   const bookMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!bookMenuOpen) return;
+    if (!groupMenuOpen && !bookMenuOpen) return;
     function handleOutside(e: MouseEvent) {
-      if (
-        bookMenuRef.current &&
-        !bookMenuRef.current.contains(e.target as Node)
-      ) {
+      const target = e.target as Node;
+      if (groupMenuRef.current && !groupMenuRef.current.contains(target)) {
+        setGroupMenuOpen(false);
+      }
+      if (bookMenuRef.current && !bookMenuRef.current.contains(target)) {
         setBookMenuOpen(false);
       }
     }
     document.addEventListener("mousedown", handleOutside);
     return () => document.removeEventListener("mousedown", handleOutside);
-  }, [bookMenuOpen]);
+  }, [groupMenuOpen, bookMenuOpen]);
 
   function togglePresetDescription(presetId: string) {
     setExpandedPresetIds((prev) => {
@@ -263,7 +266,7 @@ function NewPlanFlowInner({
       aria-modal="true"
       aria-label={mode === "circle" ? "Set Circle Reading Plan" : "New Reading Plan"}
     >
-      <div className="w-full sm:max-w-lg max-h-[92vh] flex flex-col bg-[#FAF9F6] dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-t-2xl sm:rounded-2xl shadow-xl overflow-hidden">
+      <div className="w-full sm:max-w-lg max-h-[90vh] flex flex-col bg-[#FAF9F6] dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-t-2xl sm:rounded-2xl shadow-xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A]">
           <div>
@@ -272,7 +275,7 @@ function NewPlanFlowInner({
                 ? `Step 1 of 1 · ${mode === "circle" ? "Circle Plan" : "Personal Plan"}`
                 : `Step ${step} of 2 · ${mode === "circle" ? "Circle Plan" : "Personal Plan"}`}
             </p>
-            <h2 className="font-editorial text-lg sm:text-xl font-semibold text-[#1F2937] dark:text-[#F3F2EE]">
+            <h2 className="font-editorial text-lg font-semibold text-[#1F2937] dark:text-[#F3F2EE]">
               {step === 1
                 ? "Choose a reading plan"
                 : "Daily pace & Sabbath rest"}
@@ -282,9 +285,9 @@ function NewPlanFlowInner({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[#6B7280] hover:text-[#1F2937] dark:text-[#A1A19A] dark:hover:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#242422] transition-colors cursor-pointer"
+            className="p-2 rounded-lg text-[#6B7280] hover:text-[#1F2937] dark:text-[#A1A19A] dark:hover:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#242422] transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -293,11 +296,11 @@ function NewPlanFlowInner({
           {step === 1 ? (
             <>
               {/* Presets | Custom toggle */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F4F1EA] dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28]">
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F4F1EA] dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28]">
                 <button
                   type="button"
                   onClick={() => setTab("presets")}
-                  className={`min-h-[42px] py-2 px-3 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+                  className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     tab === "presets"
                       ? "bg-white dark:bg-[#262623] text-[#1F2937] dark:text-[#F3F2EE] shadow-xs"
                       : "text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE]"
@@ -308,7 +311,7 @@ function NewPlanFlowInner({
                 <button
                   type="button"
                   onClick={() => setTab("custom")}
-                  className={`min-h-[42px] py-2 px-3 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+                  className={`py-2 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                     tab === "custom"
                       ? "bg-white dark:bg-[#262623] text-[#1F2937] dark:text-[#F3F2EE] shadow-xs"
                       : "text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE]"
@@ -319,7 +322,7 @@ function NewPlanFlowInner({
               </div>
 
               {tab === "presets" ? (
-                <div className="space-y-3">
+                <div className="space-y-2.5">
                   {READING_PLAN_PRESETS.map((preset) => {
                     const isSelected = selectedPresetId === preset.id;
                     const isExpanded = expandedPresetIds.has(preset.id);
@@ -351,17 +354,17 @@ function NewPlanFlowInner({
                             </p>
                           </div>
                           <span
-                            className={`mt-0.5 w-6 h-6 rounded-full flex items-center justify-center shrink-0 border ${
+                            className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 border ${
                               isSelected
                                 ? "bg-[#4A6B5D] dark:bg-[#63826A] border-[#4A6B5D] dark:border-[#63826A] text-white"
                                 : "border-[#D6D0C4] dark:border-[#3A3A35]"
                             }`}
                           >
-                            {isSelected && <Check className="w-3.5 h-3.5" />}
+                            {isSelected && <Check className="w-3 h-3" />}
                           </span>
                         </div>
 
-                        <div className="mt-2.5 pt-2.5 border-t border-[#E6E1D6]/60 dark:border-[#2C2C28]">
+                        <div className="mt-2 pt-2 border-t border-[#E6E1D6]/60 dark:border-[#2C2C28]">
                           <button
                             type="button"
                             aria-expanded={isExpanded}
@@ -369,11 +372,11 @@ function NewPlanFlowInner({
                               e.stopPropagation();
                               togglePresetDescription(preset.id);
                             }}
-                            className="inline-flex items-center gap-1.5 py-1 text-xs font-medium text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] transition-colors cursor-pointer"
                           >
                             <span>{isExpanded ? "Hide description" : "View description"}</span>
                             <ChevronDown
-                              className={`w-4 h-4 transition-transform ${
+                              className={`w-3.5 h-3.5 transition-transform ${
                                 isExpanded ? "rotate-180" : ""
                               }`}
                             />
@@ -390,7 +393,7 @@ function NewPlanFlowInner({
                   })}
                 </div>
               ) : (
-                <div className="space-y-4">
+                <div className="space-y-3.5">
                   {/* Optional title */}
                   <div>
                     <label
@@ -405,82 +408,101 @@ function NewPlanFlowInner({
                       value={customTitle}
                       onChange={(e) => setCustomTitle(e.target.value)}
                       placeholder="e.g. Epistles & Psalms"
-                      className="w-full min-h-[46px] px-4 py-2.5 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] text-sm text-[#1F2937] dark:text-[#F3F2EE] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#4A6B5D]"
+                      className="w-full px-3.5 py-2 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] text-sm text-[#1F2937] dark:text-[#F3F2EE] placeholder:text-[#9CA3AF] focus:outline-none focus:border-[#4A6B5D]"
                     />
                   </div>
 
-                  {/* Quick-select book groups */}
-                  <div className="space-y-2">
-                    <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#A1A19A]">
-                      Quick-select groups
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {BOOK_GROUP_PRESETS.map((group) => {
-                        const active = group.books.every((b) =>
-                          selectedBooks.includes(b)
-                        );
-                        return (
-                          <button
-                            key={group.id}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => toggleBookGroup(group.books)}
-                            className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium border transition-colors cursor-pointer ${
-                              active
-                                ? "bg-[#4A6B5D] dark:bg-[#63826A] text-white border-[#4A6B5D] dark:border-[#63826A]"
-                                : "bg-white dark:bg-[#1C1C1A] text-[#1F2937] dark:text-[#F3F2EE] border-[#E6E1D6] dark:border-[#2C2C28] hover:border-[#4A6B5D]/60"
-                            }`}
-                          >
-                            {group.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Testament dropdown + Secondary actions menu */}
+                  {/* Compact toolbar: Testament dropdown + Quick-select groups dropdown + Options menu */}
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="relative flex-1 max-w-[220px]">
-                        <label htmlFor="testament-select" className="sr-only">
-                          Filter by testament
-                        </label>
-                        <select
-                          id="testament-select"
-                          value={testamentFilter}
-                          onChange={(e) =>
-                            setTestamentFilter(e.target.value as "NT" | "OT")
-                          }
-                          className="w-full min-h-[44px] appearance-none pl-3.5 pr-9 py-2 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] text-sm font-semibold text-[#1F2937] dark:text-[#F3F2EE] focus:outline-none focus:border-[#4A6B5D] cursor-pointer"
-                        >
-                          <option value="NT">New Testament</option>
-                          <option value="OT">Old Testament</option>
-                        </select>
-                        <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#6B7280] dark:text-[#A1A19A]" />
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <div className="relative">
+                          <label htmlFor="testament-select" className="sr-only">
+                            Filter by testament
+                          </label>
+                          <select
+                            id="testament-select"
+                            value={testamentFilter}
+                            onChange={(e) =>
+                              setTestamentFilter(e.target.value as "NT" | "OT")
+                            }
+                            className="appearance-none pl-2.5 pr-7 py-1.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] text-xs font-semibold text-[#1F2937] dark:text-[#F3F2EE] focus:outline-none focus:border-[#4A6B5D] cursor-pointer"
+                          >
+                            <option value="NT">New Testament</option>
+                            <option value="OT">Old Testament</option>
+                          </select>
+                          <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#6B7280] dark:text-[#A1A19A]" />
+                        </div>
+
+                        {/* Quick-select groups dropdown */}
+                        <div className="relative" ref={groupMenuRef}>
+                          <button
+                            type="button"
+                            aria-haspopup="menu"
+                            aria-expanded={groupMenuOpen}
+                            onClick={() => setGroupMenuOpen((v) => !v)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:border-[#4A6B5D]/60 transition-colors cursor-pointer"
+                          >
+                            <span>Quick-select</span>
+                            <ChevronDown
+                              className={`w-3.5 h-3.5 text-[#6B7280] dark:text-[#A1A19A] transition-transform ${
+                                groupMenuOpen ? "rotate-180" : ""
+                              }`}
+                            />
+                          </button>
+
+                          {groupMenuOpen && (
+                            <div
+                              role="menu"
+                              className="absolute left-0 mt-1.5 w-48 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] shadow-lg py-1 z-20"
+                            >
+                              {BOOK_GROUP_PRESETS.map((group) => {
+                                const active = group.books.every((b) =>
+                                  selectedBooks.includes(b)
+                                );
+                                return (
+                                  <button
+                                    key={group.id}
+                                    type="button"
+                                    role="menuitemcheckbox"
+                                    aria-checked={active}
+                                    onClick={() => toggleBookGroup(group.books)}
+                                    className="w-full text-left px-3 py-2 text-xs text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer flex items-center justify-between gap-2"
+                                  >
+                                    <span>{group.label}</span>
+                                    {active && (
+                                      <Check className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#7C9A82]" />
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="relative" ref={bookMenuRef}>
+                      <div className="relative shrink-0" ref={bookMenuRef}>
                         <button
                           type="button"
+                          aria-label="Book selection options"
                           aria-haspopup="menu"
                           aria-expanded={bookMenuOpen}
                           onClick={() => setBookMenuOpen((v) => !v)}
-                          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] text-xs sm:text-sm font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:border-[#4A6B5D]/60 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] transition-colors cursor-pointer"
                         >
-                          <MoreHorizontal className="w-4 h-4 text-[#6B7280] dark:text-[#A1A19A]" />
-                          <span>Options</span>
+                          <MoreHorizontal className="w-4 h-4" />
                         </button>
 
                         {bookMenuOpen && (
                           <div
                             role="menu"
-                            className="absolute right-0 mt-1.5 w-48 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] shadow-lg py-1 z-20"
+                            className="absolute right-0 mt-1.5 w-44 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] shadow-lg py-1 z-20"
                           >
                             <button
                               type="button"
                               role="menuitem"
                               onClick={toggleVisibleTestament}
-                              className="w-full text-left px-3.5 py-2.5 text-sm text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer"
+                              className="w-full text-left px-3 py-2 text-xs text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer"
                             >
                               {allVisibleSelected
                                 ? `Deselect all ${testamentFilter}`
@@ -494,7 +516,7 @@ function NewPlanFlowInner({
                                   setSelectedBooks([]);
                                   setBookMenuOpen(false);
                                 }}
-                                className="w-full text-left px-3.5 py-2.5 text-sm text-red-600 dark:text-red-400 hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer"
+                                className="w-full text-left px-3 py-2 text-xs text-red-600 dark:text-red-400 hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer"
                               >
                                 Clear all ({selectedBooks.length})
                               </button>
@@ -504,8 +526,8 @@ function NewPlanFlowInner({
                       </div>
                     </div>
 
-                    {/* Book grid without "ch" clutter */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-1">
+                    {/* Compact book grid without "ch" */}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-60 overflow-y-auto pr-1">
                       {filteredBooks.map((book) => {
                         const active = selectedBooks.includes(book.name);
                         return (
@@ -514,7 +536,7 @@ function NewPlanFlowInner({
                             type="button"
                             aria-pressed={active}
                             onClick={() => toggleBook(book.name)}
-                            className={`min-h-[44px] px-3 py-2 rounded-xl text-sm font-medium border transition-colors cursor-pointer flex items-center justify-between gap-2 min-w-0 ${
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer flex items-center justify-between gap-1.5 min-w-0 ${
                               active
                                 ? "bg-[#4A6B5D] dark:bg-[#63826A] text-white border-[#4A6B5D] dark:border-[#63826A]"
                                 : "bg-white dark:bg-[#1C1C1A] text-[#1F2937] dark:text-[#F3F2EE] border-[#E6E1D6] dark:border-[#2C2C28] hover:border-[#4A6B5D]/60"
@@ -522,9 +544,9 @@ function NewPlanFlowInner({
                           >
                             <span className="truncate">{book.name}</span>
                             <span
-                              className={`text-xs shrink-0 tabular-nums ${
+                              className={`text-[10px] shrink-0 tabular-nums ${
                                 active
-                                  ? "text-white/85"
+                                  ? "text-white/80"
                                   : "text-[#6B7280] dark:text-[#A1A19A]"
                               }`}
                             >
@@ -536,7 +558,7 @@ function NewPlanFlowInner({
                     </div>
 
                     {/* Live summary preview */}
-                    <div className="px-3.5 py-2.5 rounded-xl bg-[#EBF1EE]/70 dark:bg-[#202923] border border-[#CFE0D6] dark:border-[#3A4D40] text-xs sm:text-sm font-medium text-[#3D5A4E] dark:text-[#A3C4AE]">
+                    <p className="text-xs text-[#6B7280] dark:text-[#A1A19A]">
                       {selectedBooks.length === 0
                         ? "Select at least one book to continue."
                         : `${selectedBooks.length} ${
@@ -545,22 +567,22 @@ function NewPlanFlowInner({
                             totalCustomChapters,
                             chaptersPerDay
                           )}`}
-                    </div>
+                    </p>
                   </div>
                 </div>
               )}
             </>
           ) : (
-            <div className="space-y-5">
-              {/* Live plan summary card */}
-              <div className="p-4 rounded-xl bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] space-y-1">
+            <div className="space-y-4">
+              {/* Live plan summary pill */}
+              <div className="p-3.5 rounded-xl bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] space-y-0.5">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#A1A19A]">
-                  Plan Preview
+                  Selected Plan
                 </p>
-                <p className="font-editorial text-base font-semibold text-[#1F2937] dark:text-[#F3F2EE] truncate">
+                <p className="font-editorial text-sm font-semibold text-[#1F2937] dark:text-[#F3F2EE] truncate">
                   {resolvedCustomTitle()}
                 </p>
-                <p className="text-sm font-medium text-[#4A6B5D] dark:text-[#7C9A82]">
+                <p className="text-xs font-medium text-[#4A6B5D] dark:text-[#7C9A82]">
                   {formatPlanDurationSummary(
                     totalChapters,
                     effectiveChaptersPerDay
@@ -569,11 +591,11 @@ function NewPlanFlowInner({
               </div>
 
               {/* Chapters per day: 2, 4, or custom typable number */}
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 <span className="block text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#A1A19A]">
                   Chapters per day
                 </span>
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-3 gap-2">
                   {([2, 4] as const).map((count) => {
                     const active = !isCustomPace && chaptersPerDay === count;
                     return (
@@ -582,7 +604,7 @@ function NewPlanFlowInner({
                         type="button"
                         aria-pressed={active}
                         onClick={() => selectQuickPace(count)}
-                        className={`min-h-[48px] py-2.5 px-3 rounded-xl border text-sm font-semibold transition-colors cursor-pointer ${
+                        className={`py-2 px-3 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                           active
                             ? "bg-[#4A6B5D] dark:bg-[#63826A] text-white border-[#4A6B5D] dark:border-[#63826A]"
                             : "bg-white dark:bg-[#1C1C1A] text-[#1F2937] dark:text-[#F3F2EE] border-[#E6E1D6] dark:border-[#2C2C28] hover:border-[#4A6B5D]/60"
@@ -595,7 +617,7 @@ function NewPlanFlowInner({
 
                   <div
                     onClick={handleCustomPaceSelect}
-                    className={`min-h-[48px] px-3 rounded-xl border flex items-center justify-between gap-2 transition-colors cursor-text ${
+                    className={`py-2 px-2.5 rounded-xl border flex items-center justify-between gap-1.5 transition-colors cursor-text ${
                       isCustomPace
                         ? "bg-[#EBF1EE]/70 dark:bg-[#202923] border-[#4A6B5D] dark:border-[#63826A]"
                         : "bg-white dark:bg-[#1C1C1A] border-[#E6E1D6] dark:border-[#2C2C28] hover:border-[#4A6B5D]/60"
@@ -603,7 +625,7 @@ function NewPlanFlowInner({
                   >
                     <label
                       htmlFor="custom-pace-input"
-                      className="text-xs font-semibold text-[#6B7280] dark:text-[#A1A19A] shrink-0"
+                      className="text-[11px] font-semibold text-[#6B7280] dark:text-[#A1A19A] shrink-0"
                     >
                       Custom
                     </label>
@@ -618,13 +640,12 @@ function NewPlanFlowInner({
                       onFocus={handleCustomPaceSelect}
                       onChange={(e) => handleCustomPaceChange(e.target.value)}
                       onBlur={handleCustomPaceBlur}
-                      className="w-12 text-right bg-transparent text-sm font-semibold text-[#1F2937] dark:text-[#F3F2EE] placeholder:text-[#9CA3AF] focus:outline-none tabular-nums"
+                      className="w-10 text-right bg-transparent text-xs font-semibold text-[#1F2937] dark:text-[#F3F2EE] placeholder:text-[#9CA3AF] focus:outline-none tabular-nums"
                     />
                   </div>
                 </div>
-                <p className="text-xs text-[#6B7280] dark:text-[#A1A19A]">
-                  Choose 2 or 4 chapters a day, or enter any pace from{" "}
-                  {MIN_CHAPTERS_PER_DAY} to {MAX_CHAPTERS_PER_DAY}.
+                <p className="text-[11px] text-[#6B7280] dark:text-[#A1A19A]">
+                  Enter {MIN_CHAPTERS_PER_DAY}–{MAX_CHAPTERS_PER_DAY} chapters per day.
                 </p>
               </div>
 
@@ -634,25 +655,23 @@ function NewPlanFlowInner({
                   type="button"
                   aria-expanded={restDropdownOpen}
                   onClick={() => setRestDropdownOpen((v) => !v)}
-                  className="w-full min-h-[48px] px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#FAF9F6] dark:hover:bg-[#222220] transition-colors cursor-pointer"
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-[#FAF9F6] dark:hover:bg-[#222220] transition-colors cursor-pointer"
                 >
-                  <div>
-                    <p className="text-sm font-semibold text-[#1F2937] dark:text-[#F3F2EE]">
-                      Sabbath rest days
-                    </p>
-                    <p className="text-xs text-[#6B7280] dark:text-[#A1A19A]">
-                      Optional · {restSummary}
-                    </p>
-                  </div>
+                  <span className="text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE]">
+                    Sabbath rest days{" "}
+                    <span className="text-[#6B7280] dark:text-[#A1A19A]">
+                      · {restSummary}
+                    </span>
+                  </span>
                   <ChevronDown
-                    className={`w-4 h-4 text-[#6B7280] dark:text-[#A1A19A] transition-transform shrink-0 ${
+                    className={`w-3.5 h-3.5 text-[#6B7280] dark:text-[#A1A19A] transition-transform shrink-0 ${
                       restDropdownOpen ? "rotate-180" : ""
                     }`}
                   />
                 </button>
 
                 {restDropdownOpen && (
-                  <div className="px-4 pb-4 pt-2 border-t border-[#E6E1D6] dark:border-[#2C2C28] space-y-2.5">
+                  <div className="px-3.5 pb-3.5 pt-2 border-t border-[#E6E1D6] dark:border-[#2C2C28] space-y-2">
                     <div className="grid grid-cols-7 gap-1.5">
                       {WEEKDAYS.map((w) => {
                         const active = restDays.includes(w.day);
@@ -662,7 +681,7 @@ function NewPlanFlowInner({
                             type="button"
                             onClick={() => toggleRestDay(w.day)}
                             aria-pressed={active}
-                            className={`min-h-[44px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                            className={`py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                               active
                                 ? "bg-[#4A6B5D] dark:bg-[#63826A] text-white border-[#4A6B5D] dark:border-[#63826A]"
                                 : "bg-[#FAF9F6] dark:bg-[#141413] text-[#6B7280] dark:text-[#A1A19A] border-[#E6E1D6] dark:border-[#2C2C28] hover:border-[#4A6B5D]/60"
@@ -673,7 +692,7 @@ function NewPlanFlowInner({
                         );
                       })}
                     </div>
-                    <p className="text-xs text-[#6B7280] dark:text-[#A1A19A]">
+                    <p className="text-[11px] text-[#6B7280] dark:text-[#A1A19A]">
                       Rest days pause daily portions so you can reflect without falling behind.
                     </p>
                   </div>
@@ -690,7 +709,7 @@ function NewPlanFlowInner({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[46px] px-4 py-2.5 rounded-xl text-sm font-semibold text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] cursor-pointer"
+                className="px-4 py-2.5 rounded-xl text-xs font-semibold text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] cursor-pointer"
               >
                 Cancel
               </button>
@@ -699,12 +718,12 @@ function NewPlanFlowInner({
                   type="button"
                   disabled={saving}
                   onClick={handleSubmit}
-                  className="min-h-[46px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] disabled:opacity-50 text-white text-sm font-semibold transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
                   {saving ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
                   ) : (
-                    <Sparkles className="w-4 h-4" />
+                    <Sparkles className="w-3.5 h-3.5" />
                   )}
                   <span>
                     {mode === "circle" ? "Save Circle Plan" : "Start Plan"}
@@ -715,7 +734,7 @@ function NewPlanFlowInner({
                   type="button"
                   disabled={!canProceedStep1}
                   onClick={() => setStep(2)}
-                  className="min-h-[46px] px-5 py-2.5 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] disabled:opacity-40 text-white text-sm font-semibold transition-colors cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] disabled:opacity-40 text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
                   Next: Pace & Rest →
                 </button>
@@ -727,21 +746,21 @@ function NewPlanFlowInner({
                 type="button"
                 disabled={saving}
                 onClick={() => setStep(1)}
-                className="min-h-[46px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] cursor-pointer"
               >
-                <ArrowLeft className="w-4 h-4" />
+                <ArrowLeft className="w-3.5 h-3.5" />
                 Back
               </button>
               <button
                 type="button"
                 disabled={saving}
                 onClick={handleSubmit}
-                className="min-h-[46px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] disabled:opacity-50 text-white text-sm font-semibold transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] disabled:opacity-50 text-white text-xs font-semibold transition-colors cursor-pointer"
               >
                 {saving ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 ) : (
-                  <Sparkles className="w-4 h-4" />
+                  <Sparkles className="w-3.5 h-3.5" />
                 )}
                 <span>
                   {mode === "circle" ? "Save Circle Plan" : "Start Plan"}

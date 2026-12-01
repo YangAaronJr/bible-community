@@ -84,7 +84,10 @@ export default function PlansPage() {
   const [circlePlans, setCirclePlans] = useState<CirclePlanRow[]>([]);
 
   const [newPlanOpen, setNewPlanOpen] = useState(false);
-  const [restOpen, setRestOpen] = useState(false);
+  const [activeDetailsOpen, setActiveDetailsOpen] = useState(false);
+  const [expandedPlanIds, setExpandedPlanIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [syncingCircleId, setSyncingCircleId] = useState<string | null>(null);
@@ -116,6 +119,18 @@ export default function PlansPage() {
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [openMenuId]);
+
+  function togglePlanDetails(id: string) {
+    setExpandedPlanIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  }
 
   const loadPlans = useCallback(async () => {
     const supabase = createClient();
@@ -461,138 +476,133 @@ export default function PlansPage() {
             <button
               type="button"
               onClick={() => setNewPlanOpen(true)}
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-sm font-semibold transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs font-semibold transition-colors cursor-pointer"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-3.5 h-3.5" />
               <span>New Plan</span>
             </button>
           }
         />
 
         {feedback && (
-          <div className="px-4 py-3 rounded-xl bg-[#EBF1EE] dark:bg-[#202923] border border-[#CFE0D6] dark:border-[#3A4D40] text-sm font-medium text-[#3D5A4E] dark:text-[#A3C4AE]">
+          <div className="px-4 py-2.5 rounded-xl bg-[#EBF1EE] dark:bg-[#202923] border border-[#CFE0D6] dark:border-[#3A4D40] text-xs font-medium text-[#3D5A4E] dark:text-[#A3C4AE]">
             {feedback}
           </div>
         )}
 
         {/* Active Personal Plan */}
-        <section className="space-y-2.5">
+        <section className="space-y-2">
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#A1A19A]">
             Active Plan
           </h2>
 
-          <div className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-5 space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex items-center gap-2">
-                  <BookOpen className="w-4 h-4 text-[#4A6B5D] dark:text-[#7C9A82] shrink-0" />
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#4A6B5D] dark:text-[#7C9A82]">
-                    {activeCustom ? "Custom Plan" : "Preset Plan"}
-                  </span>
-                </div>
-                <h3 className="font-editorial text-xl font-semibold text-[#1F2937] dark:text-[#F3F2EE] truncate">
+          <div className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                aria-expanded={activeDetailsOpen}
+                onClick={() => setActiveDetailsOpen((v) => !v)}
+                className="flex items-center gap-2 min-w-0 text-left cursor-pointer group"
+              >
+                <BookOpen className="w-4 h-4 text-[#4A6B5D] dark:text-[#7C9A82] shrink-0" />
+                <h3 className="font-editorial text-lg font-semibold text-[#1F2937] dark:text-[#F3F2EE] truncate">
                   {activeCustom ? activeCustom.title : activePreset.title}
                 </h3>
-                <p className="text-sm text-[#6B7280] dark:text-[#A1A19A]">
-                  {activeDailyCount} ch/day · {activeDone}/{activeTotal} chapters ({activePct}%)
-                </p>
-              </div>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-[#6B7280] dark:text-[#A1A19A] shrink-0 transition-transform ${
+                    activeDetailsOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
 
-              {activeCustom && (
-                <div className="relative shrink-0" data-plan-menu>
-                  <button
-                    type="button"
-                    aria-label="Active plan options"
-                    aria-haspopup="menu"
-                    aria-expanded={openMenuId === "active"}
-                    onClick={() =>
-                      setOpenMenuId((cur) => (cur === "active" ? null : "active"))
-                    }
-                    className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] transition-colors cursor-pointer"
-                  >
-                    <MoreHorizontal className="w-5 h-5" />
-                  </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-xs font-medium text-[#4A6B5D] dark:text-[#7C9A82] tabular-nums">
+                  {activePct}%
+                </span>
 
-                  {openMenuId === "active" && (
-                    <div
-                      role="menu"
-                      className="absolute right-0 mt-1.5 w-48 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] shadow-lg py-1 z-20"
+                {activeCustom && (
+                  <div className="relative" data-plan-menu>
+                    <button
+                      type="button"
+                      aria-label="Active plan options"
+                      aria-haspopup="menu"
+                      aria-expanded={openMenuId === "active"}
+                      onClick={() =>
+                        setOpenMenuId((cur) =>
+                          cur === "active" ? null : "active"
+                        )
+                      }
+                      className="p-1.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] transition-colors cursor-pointer"
                     >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => handleLeaveCustomSchedule(activeCustom.id)}
-                        className="w-full text-left px-3.5 py-2.5 text-sm text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer"
+                      <MoreHorizontal className="w-4 h-4" />
+                    </button>
+
+                    {openMenuId === "active" && (
+                      <div
+                        role="menu"
+                        className="absolute right-0 mt-1.5 w-44 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] shadow-lg py-1 z-20"
                       >
-                        Switch to preset
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => handleDeleteSchedule(activeCustom.id)}
-                        className="w-full text-left px-3.5 py-2.5 text-sm text-red-600 dark:text-red-400 hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer flex items-center gap-2"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                        <span>Delete plan</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => handleLeaveCustomSchedule(activeCustom.id)}
+                          className="w-full text-left px-3 py-2 text-xs text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer"
+                        >
+                          Switch to preset
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => handleDeleteSchedule(activeCustom.id)}
+                          className="w-full text-left px-3 py-2 text-xs text-red-600 dark:text-red-400 hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer flex items-center gap-1.5"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete plan</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* Progress bar */}
-            <div className="h-2.5 w-full rounded-full bg-[#F4F1EA] dark:bg-[#262623] overflow-hidden">
+            <div className="h-2 w-full rounded-full bg-[#F4F1EA] dark:bg-[#262623] overflow-hidden">
               <div
                 className="h-full rounded-full bg-[#4A6B5D] dark:bg-[#63826A] transition-all duration-300"
                 style={{ width: `${activePct}%` }}
               />
             </div>
 
-            {/* Collapsible Sabbath Rest Days (custom plans only) */}
-            {activeCustom && (
-              <div className="rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] overflow-hidden">
-                <button
-                  type="button"
-                  aria-expanded={restOpen}
-                  onClick={() => setRestOpen((v) => !v)}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer"
-                >
-                  <span className="text-xs sm:text-sm font-medium text-[#1F2937] dark:text-[#F3F2EE]">
-                    Rest days:{" "}
-                    <span className="text-[#6B7280] dark:text-[#A1A19A]">
-                      {activeRestSummary}
-                    </span>
-                  </span>
-                  <ChevronDown
-                    className={`w-4 h-4 text-[#6B7280] dark:text-[#A1A19A] transition-transform ${
-                      restOpen ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
+            {/* Collapsible details & rest days */}
+            {activeDetailsOpen && (
+              <div className="pt-2 border-t border-[#F0ECE3] dark:border-[#2C2C28] space-y-3">
+                <p className="text-xs text-[#6B7280] dark:text-[#A1A19A]">
+                  {activeCustom ? "Custom" : "Preset"} · {activeDailyCount} ch/day ·{" "}
+                  {activeDone}/{activeTotal} chapters
+                  {activeCustom ? ` · Rest: ${activeRestSummary}` : ""}
+                </p>
 
-                {restOpen && (
-                  <div className="px-3.5 pb-3.5 pt-2 border-t border-[#E6E1D6] dark:border-[#2C2C28]">
-                    <div className="grid grid-cols-7 gap-1.5">
-                      {WEEKDAYS.map((w) => {
-                        const isRest = activeCustom.rest_days.includes(w.day);
-                        return (
-                          <button
-                            key={w.day}
-                            type="button"
-                            onClick={() => handleToggleActiveRestDay(w.day)}
-                            aria-pressed={isRest}
-                            className={`min-h-[44px] rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
-                              isRest
-                                ? "bg-[#4A6B5D] dark:bg-[#63826A] text-white border-[#4A6B5D] dark:border-[#63826A]"
-                                : "bg-white dark:bg-[#1C1C1A] text-[#6B7280] dark:text-[#A1A19A] border-[#E6E1D6] dark:border-[#2C2C28] hover:border-[#4A6B5D]/60"
-                            }`}
-                          >
-                            {w.short}
-                          </button>
-                        );
-                      })}
-                    </div>
+                {activeCustom && (
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {WEEKDAYS.map((w) => {
+                      const isRest = activeCustom.rest_days.includes(w.day);
+                      return (
+                        <button
+                          key={w.day}
+                          type="button"
+                          onClick={() => handleToggleActiveRestDay(w.day)}
+                          aria-pressed={isRest}
+                          className={`py-1.5 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                            isRest
+                              ? "bg-[#4A6B5D] dark:bg-[#63826A] text-white border-[#4A6B5D] dark:border-[#63826A]"
+                              : "bg-[#FAF9F6] dark:bg-[#141413] text-[#6B7280] dark:text-[#A1A19A] border-[#E6E1D6] dark:border-[#2C2C28] hover:border-[#4A6B5D]/60"
+                          }`}
+                        >
+                          {w.short}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -601,7 +611,7 @@ export default function PlansPage() {
         </section>
 
         {/* Saved Plans List */}
-        <section className="space-y-2.5">
+        <section className="space-y-2">
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#A1A19A]">
             Saved Plans
           </h2>
@@ -613,104 +623,130 @@ export default function PlansPage() {
                 0
               );
               const schedTotal = getScheduleSequence(sched.schedule_items).length;
+              const isExpanded = expandedPlanIds.has(sched.id);
               return (
-                <div
-                  key={sched.id}
-                  className="px-4 py-3.5 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm sm:text-base font-semibold text-[#1F2937] dark:text-[#F3F2EE] truncate">
-                      {sched.title}
-                    </p>
+                <div key={sched.id} className="px-4 py-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() => togglePlanDetails(sched.id)}
+                      className="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <span className="text-sm font-medium text-[#1F2937] dark:text-[#F3F2EE] truncate">
+                        {sched.title}
+                      </span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 text-[#6B7280] dark:text-[#A1A19A] shrink-0 transition-transform ${
+                          isExpanded ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {sched.is_active ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EBF1EE] dark:bg-[#202923] text-[11px] font-semibold text-[#4A6B5D] dark:text-[#7C9A82]">
+                          <Check className="w-3 h-3" />
+                          Active
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleActivateSchedule(sched.id)}
+                          className="px-3 py-1 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:border-[#4A6B5D] transition-colors cursor-pointer"
+                        >
+                          Use
+                        </button>
+                      )}
+
+                      <div className="relative" data-plan-menu>
+                        <button
+                          type="button"
+                          aria-label={`Options for ${sched.title}`}
+                          aria-haspopup="menu"
+                          aria-expanded={openMenuId === sched.id}
+                          onClick={() =>
+                            setOpenMenuId((cur) =>
+                              cur === sched.id ? null : sched.id
+                            )
+                          }
+                          className="p-1.5 rounded-lg text-[#6B7280] dark:text-[#A1A19A] hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer"
+                        >
+                          <MoreHorizontal className="w-4 h-4" />
+                        </button>
+
+                        {openMenuId === sched.id && (
+                          <div
+                            role="menu"
+                            className="absolute right-0 mt-1.5 w-36 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] shadow-lg py-1 z-20"
+                          >
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => handleDeleteSchedule(sched.id)}
+                              className="w-full text-left px-3 py-2 text-xs text-red-600 dark:text-red-400 hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer flex items-center gap-1.5"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {isExpanded && (
                     <p className="text-xs text-[#6B7280] dark:text-[#A1A19A]">
                       Custom · {schedDaily} ch/day · {schedTotal} chapters
                     </p>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    {sched.is_active ? (
-                      <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#EBF1EE] dark:bg-[#202923] text-xs font-semibold text-[#4A6B5D] dark:text-[#7C9A82]">
-                        <Check className="w-3.5 h-3.5" />
-                        Active
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleActivateSchedule(sched.id)}
-                        className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] text-xs sm:text-sm font-semibold text-[#1F2937] dark:text-[#F3F2EE] hover:border-[#4A6B5D] transition-colors cursor-pointer"
-                      >
-                        Use
-                      </button>
-                    )}
-
-                    <div className="relative" data-plan-menu>
-                      <button
-                        type="button"
-                        aria-label={`Options for ${sched.title}`}
-                        aria-haspopup="menu"
-                        aria-expanded={openMenuId === sched.id}
-                        onClick={() =>
-                          setOpenMenuId((cur) =>
-                            cur === sched.id ? null : sched.id
-                          )
-                        }
-                        className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#6B7280] dark:text-[#A1A19A] hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer"
-                      >
-                        <MoreHorizontal className="w-4 h-4" />
-                      </button>
-
-                      {openMenuId === sched.id && (
-                        <div
-                          role="menu"
-                          className="absolute right-0 mt-1.5 w-40 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] shadow-lg py-1 z-20"
-                        >
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => handleDeleteSchedule(sched.id)}
-                            className="w-full text-left px-3.5 py-2.5 text-sm text-red-600 dark:text-red-400 hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer flex items-center gap-2"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                            <span>Delete</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                  )}
                 </div>
               );
             })}
 
             {READING_PLAN_PRESETS.map((preset) => {
               const isCurrent = !activeCustom && planId === preset.id;
+              const isExpanded = expandedPlanIds.has(preset.id);
               return (
-                <div
-                  key={preset.id}
-                  className="px-4 py-3.5 flex items-center justify-between gap-3"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm sm:text-base font-semibold text-[#1F2937] dark:text-[#F3F2EE] truncate">
-                      {preset.title}
-                    </p>
+                <div key={preset.id} className="px-4 py-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() => togglePlanDetails(preset.id)}
+                      className="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <span className="text-sm font-medium text-[#1F2937] dark:text-[#F3F2EE] truncate">
+                        {preset.title}
+                      </span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 text-[#6B7280] dark:text-[#A1A19A] shrink-0 transition-transform ${
+                          isExpanded ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    {isCurrent ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EBF1EE] dark:bg-[#202923] text-[11px] font-semibold text-[#4A6B5D] dark:text-[#7C9A82] shrink-0">
+                        <Check className="w-3 h-3" />
+                        Active
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => selectPresetPlan(preset.id)}
+                        className="px-3 py-1 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:border-[#4A6B5D] transition-colors cursor-pointer shrink-0"
+                      >
+                        Use
+                      </button>
+                    )}
+                  </div>
+
+                  {isExpanded && (
                     <p className="text-xs text-[#6B7280] dark:text-[#A1A19A]">
                       Preset · {preset.dailyTargetCount} ch/day ·{" "}
                       {preset.sequence.length} chapters
                     </p>
-                  </div>
-
-                  {isCurrent ? (
-                    <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#EBF1EE] dark:bg-[#202923] text-xs font-semibold text-[#4A6B5D] dark:text-[#7C9A82] shrink-0">
-                      <Check className="w-3.5 h-3.5" />
-                      Active
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => selectPresetPlan(preset.id)}
-                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] text-xs sm:text-sm font-semibold text-[#1F2937] dark:text-[#F3F2EE] hover:border-[#4A6B5D] transition-colors cursor-pointer shrink-0"
-                    >
-                      Use
-                    </button>
                   )}
                 </div>
               );
@@ -719,13 +755,13 @@ export default function PlansPage() {
         </section>
 
         {/* Active Circle Plans */}
-        <section className="space-y-2.5">
+        <section className="space-y-2">
           <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#A1A19A]">
             Circle Plans
           </h2>
 
           {circlePlans.length === 0 ? (
-            <div className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-5 flex items-center justify-between gap-3">
+            <div className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-3">
               <div className="space-y-0.5">
                 <p className="text-sm font-medium text-[#1F2937] dark:text-[#F3F2EE]">
                   No Circle plan
@@ -736,13 +772,13 @@ export default function PlansPage() {
               </div>
               <Link
                 href="/social"
-                className="min-h-[44px] inline-flex items-center px-4 py-2 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] text-sm font-medium text-[#4A6B5D] dark:text-[#7C9A82] hover:bg-[#EBF1EE] dark:hover:bg-[#202923] transition-colors shrink-0"
+                className="px-3 py-1.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] text-xs font-medium text-[#4A6B5D] dark:text-[#7C9A82] hover:bg-[#EBF1EE] dark:hover:bg-[#202923] transition-colors shrink-0"
               >
                 Circles
               </Link>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {circlePlans.map((circle) => {
                 const parsed = parseSharedPlan(circle.shared_plan_id);
                 if (!parsed) return null;
@@ -771,48 +807,64 @@ export default function PlansPage() {
                         .filter(Boolean)
                         .join(", ")
                     : null;
+                const isExpanded = expandedPlanIds.has(`circle-${circle.id}`);
 
                 return (
                   <div
                     key={circle.id}
-                    className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-5 space-y-3"
+                    className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-4 space-y-2.5"
                   >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="space-y-1 min-w-0">
+                    <div className="flex items-center justify-between gap-3">
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => togglePlanDetails(`circle-${circle.id}`)}
+                        className="space-y-0.5 min-w-0 text-left cursor-pointer"
+                      >
                         <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#4A6B5D] dark:text-[#7C9A82]">
-                          <Users className="w-3.5 h-3.5 shrink-0" />
+                          <Users className="w-3 h-3 shrink-0" />
                           <span className="truncate">{circle.name}</span>
                         </div>
-                        <h3 className="font-editorial text-base font-semibold text-[#1F2937] dark:text-[#F3F2EE] truncate">
-                          {title}
-                        </h3>
-                        <p className="text-xs text-[#6B7280] dark:text-[#A1A19A]">
-                          {daily} ch/day · {done}/{seq.length} ({pct}%)
-                          {restLabels ? ` · Rest: ${restLabels}` : ""}
-                        </p>
-                      </div>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <h3 className="font-editorial text-base font-semibold text-[#1F2937] dark:text-[#F3F2EE] truncate">
+                            {title}
+                          </h3>
+                          <ChevronDown
+                            className={`w-3.5 h-3.5 text-[#6B7280] dark:text-[#A1A19A] shrink-0 transition-transform ${
+                              isExpanded ? "rotate-180" : ""
+                            }`}
+                          />
+                        </div>
+                      </button>
 
                       <button
                         type="button"
                         disabled={syncingCircleId === circle.id}
                         onClick={() => handleSyncCirclePlan(circle)}
-                        className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs sm:text-sm font-medium transition-colors cursor-pointer shrink-0"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs font-medium transition-colors cursor-pointer shrink-0"
                       >
                         {syncingCircleId === circle.id ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
+                          <Loader2 className="w-3 h-3 animate-spin" />
                         ) : (
-                          <RefreshCw className="w-4 h-4" />
+                          <RefreshCw className="w-3 h-3" />
                         )}
                         <span>Use Plan</span>
                       </button>
                     </div>
 
-                    <div className="h-2 w-full rounded-full bg-[#F4F1EA] dark:bg-[#262623] overflow-hidden">
+                    <div className="h-1.5 w-full rounded-full bg-[#F4F1EA] dark:bg-[#262623] overflow-hidden">
                       <div
                         className="h-full rounded-full bg-[#4A6B5D] dark:bg-[#63826A] transition-all duration-300"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
+
+                    {isExpanded && (
+                      <p className="text-xs text-[#6B7280] dark:text-[#A1A19A]">
+                        {daily} ch/day · {done}/{seq.length} ({pct}%)
+                        {restLabels ? ` · Rest: ${restLabels}` : ""}
+                      </p>
+                    )}
                   </div>
                 );
               })}
