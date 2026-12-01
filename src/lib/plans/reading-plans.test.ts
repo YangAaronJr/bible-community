@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   BIBLE_BOOKS,
+  BOOK_GROUP_PRESETS,
   chapterKey,
+  clampChaptersPerDay,
   combineDailyReadings,
   encodeSharedCustomPlan,
+  formatPlanDurationSummary,
   getNextUnreadChapters,
   getSharedPlanTitle,
   isPresetPlanId,
@@ -181,6 +184,49 @@ describe("reading-plans", () => {
       expect(isPresetPlanId("gospels-psalms")).toBe(true);
       expect(isPresetPlanId("custom-123")).toBe(false);
       expect(isPresetPlanId(null)).toBe(false);
+    });
+
+    it("provides quick-select book groups with valid canonical book names", () => {
+      const bookNames = new Set(BIBLE_BOOKS.map((b) => b.name));
+      expect(BOOK_GROUP_PRESETS.map((g) => g.label)).toEqual([
+        "Gospels",
+        "Epistles",
+        "Psalms & Proverbs",
+        "Whole NT",
+        "Whole OT",
+      ]);
+      for (const group of BOOK_GROUP_PRESETS) {
+        expect(group.books.length).toBeGreaterThan(0);
+        for (const name of group.books) {
+          expect(bookNames.has(name)).toBe(true);
+        }
+      }
+      expect(
+        BOOK_GROUP_PRESETS.find((g) => g.id === "whole-nt")?.books
+      ).toHaveLength(27);
+      expect(
+        BOOK_GROUP_PRESETS.find((g) => g.id === "whole-ot")?.books
+      ).toHaveLength(39);
+    });
+
+    it("clamps daily pace between 1 and 50", () => {
+      expect(clampChaptersPerDay(0)).toBe(1);
+      expect(clampChaptersPerDay(-5)).toBe(1);
+      expect(clampChaptersPerDay(Number.NaN)).toBe(1);
+      expect(clampChaptersPerDay(2)).toBe(2);
+      expect(clampChaptersPerDay(4.4)).toBe(4);
+      expect(clampChaptersPerDay(99)).toBe(50);
+    });
+
+    it("formats live plan duration summaries", () => {
+      expect(formatPlanDurationSummary(0, 2)).toBe("0 chapters");
+      expect(formatPlanDurationSummary(1, 2)).toBe("1 chapter · ~1 day at 2 ch/day");
+      expect(formatPlanDurationSummary(42, 2)).toBe(
+        "42 chapters · ~3 weeks at 2 ch/day"
+      );
+      expect(formatPlanDurationSummary(260, 4)).toBe(
+        "260 chapters · ~2 months at 4 ch/day"
+      );
     });
   });
 });
