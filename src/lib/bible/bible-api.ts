@@ -353,10 +353,3 @@ export async function fetchChapter(
 
   return data;
 }
-
-export async function fetchChapterWEB(
-  book: string,
-  chapter: number
-): Promise<BibleChapterResponse> {
-  return fetchChapter(book, chapter, "WEB");
-}

@@ -44,7 +44,7 @@ export const BIBLE_BOOKS: BibleBook[] = [
   { name: "Song of Solomon", chapters: 8, testament: "OT" },
   { name: "Isaiah", chapters: 66, testament: "OT" },
   { name: "Jeremiah", chapters: 52, testament: "OT" },
-  { name: " Lamentations".trim(), chapters: 5, testament: "OT" },
+  { name: "Lamentations", chapters: 5, testament: "OT" },
   { name: "Ezekiel", chapters: 48, testament: "OT" },
   { name: "Daniel", chapters: 12, testament: "OT" },
   { name: "Hosea", chapters: 14, testament: "OT" },
@@ -148,13 +148,6 @@ export interface CustomScheduleSlot {
   chaptersPerDay: number;
 }
 
-export const SCHEDULE_TRACK_OPTIONS = [
-  { id: "OT", label: "Old Testament (Genesis – Malachi)" },
-  { id: "NT", label: "New Testament (Matthew – Revelation)" },
-  { id: "Gospels", label: "The Four Gospels (Matthew – John)" },
-  { id: "PsalmsProverbs", label: "Psalms & Proverbs" },
-];
-
 export const WEEKDAYS = [
   { day: 0, short: "Sun", label: "Sunday" },
   { day: 1, short: "Mon", label: "Monday" },
@@ -164,10 +157,6 @@ export const WEEKDAYS = [
   { day: 5, short: "Fri", label: "Friday" },
   { day: 6, short: "Sat", label: "Saturday" },
 ];
-
-export function expandBookList(bookNames: string[]): ChapterRef[] {
-  return expandBooks(bookNames);
-}
 
 export function resolveTrackSequence(track: string): ChapterRef[] {
   if (track === "OT") {
@@ -264,114 +253,6 @@ export function getSharedPlanTitle(
   return parsed.kind === "preset" ? parsed.preset.title : parsed.custom.title;
 }
 
-export interface BibleMovement {
-  id: string;
-  label: string;
-  testament: "OT" | "NT";
-  books: string[];
-}
-
-export const BIBLE_MOVEMENTS: BibleMovement[] = [
-  {
-    id: "torah",
-    label: "Torah (Law)",
-    testament: "OT",
-    books: ["Genesis", "Exodus", "Leviticus", "Numbers", "Deuteronomy"],
-  },
-  {
-    id: "history",
-    label: "History",
-    testament: "OT",
-    books: [
-      "Joshua",
-      "Judges",
-      "Ruth",
-      "1 Samuel",
-      "2 Samuel",
-      "1 Kings",
-      "2 Kings",
-      "1 Chronicles",
-      "2 Chronicles",
-      "Ezra",
-      "Nehemiah",
-      "Esther",
-    ],
-  },
-  {
-    id: "wisdom",
-    label: "Wisdom & Poetry",
-    testament: "OT",
-    books: ["Job", "Psalms", "Proverbs", "Ecclesiastes", "Song of Solomon"],
-  },
-  {
-    id: "major-prophets",
-    label: "Major Prophets",
-    testament: "OT",
-    books: ["Isaiah", "Jeremiah", "Lamentations", "Ezekiel", "Daniel"],
-  },
-  {
-    id: "minor-prophets",
-    label: "Minor Prophets",
-    testament: "OT",
-    books: [
-      "Hosea",
-      "Joel",
-      "Amos",
-      "Obadiah",
-      "Jonah",
-      "Micah",
-      "Nahum",
-      "Habakkuk",
-      "Zephaniah",
-      "Haggai",
-      "Zechariah",
-      "Malachi",
-    ],
-  },
-  {
-    id: "gospels-acts",
-    label: "Gospels & Acts",
-    testament: "NT",
-    books: ["Matthew", "Mark", "Luke", "John", "Acts"],
-  },
-  {
-    id: "paul-letters",
-    label: "Paul's Letters",
-    testament: "NT",
-    books: [
-      "Romans",
-      "1 Corinthians",
-      "2 Corinthians",
-      "Galatians",
-      "Ephesians",
-      "Philippians",
-      "Colossians",
-      "1 Thessalonians",
-      "2 Thessalonians",
-      "1 Timothy",
-      "2 Timothy",
-      "Titus",
-      "Philemon",
-    ],
-  },
-  {
-    id: "general-revelation",
-    label: "General Epistles & Revelation",
-    testament: "NT",
-    books: [
-      "Hebrews",
-      "James",
-      "1 Peter",
-      "2 Peter",
-      "1 John",
-      "2 John",
-      "3 John",
-      "Jude",
-      "Revelation",
-    ],
-  },
-];
-
 export interface UnifiedPlan {
   id: string;
   title: string;
@@ -407,18 +288,6 @@ export function getNextUnreadChapters(
   });
   if (remaining.length > 0) return remaining.slice(0, limit);
   return sequence.length > 0 ? [sequence[0]] : [];
-}
-
-export function getActivePlanBooks(
-  plans: Array<Pick<UnifiedPlan, "presetId" | "books">>
-): Set<string> {
-  const books = new Set<string>();
-  for (const plan of plans) {
-    for (const ch of resolveUnifiedPlanSequence(plan)) {
-      books.add(ch.book);
-    }
-  }
-  return books;
 }
 
 export function isRestDay(

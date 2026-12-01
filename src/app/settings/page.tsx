@@ -9,6 +9,7 @@ import {
   LogOut,
   Monitor,
   Moon,
+  RotateCcw,
   Sun,
 } from "lucide-react";
 import Navbar, { getInitials } from "@/components/ui/Navbar";
@@ -30,6 +31,7 @@ export default function SettingsPage() {
 
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [resettingAvatar, setResettingAvatar] = useState(false);
   const [themePref, setThemePref] = useState<"light" | "dark" | "system">(
     "system"
   );
@@ -266,6 +268,47 @@ export default function SettingsPage() {
     }
   }
 
+  async function handleResetAvatar() {
+    if (!userId || !avatarUrl || uploadingAvatar || resettingAvatar) return;
+
+    setResettingAvatar(true);
+    setFeedback(null);
+    const previousAvatarUrl = avatarUrl;
+    const supabase = createClient();
+
+    try {
+      const { error: updateError } = await supabase
+        .from("profiles")
+        .update({ avatar_url: null })
+        .eq("id", userId);
+
+      if (updateError) throw updateError;
+
+      const oldPath = extractStorageObjectPath(previousAvatarUrl, "avatars");
+      if (oldPath) {
+        try {
+          await supabase.storage.from("avatars").remove([oldPath]);
+        } catch {
+          // Best-effort cleanup of removed avatar
+        }
+      }
+
+      setAvatarUrl(null);
+      setFeedback({ type: "success", text: "Profile photo reset to default." });
+      router.refresh();
+    } catch (err: unknown) {
+      setFeedback({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Could not reset profile photo.",
+      });
+    } finally {
+      setResettingAvatar(false);
+    }
+  }
+
   async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
     if (!userId || !displayName.trim()) return;
@@ -378,6 +421,19 @@ export default function SettingsPage() {
                   <p className="text-[11px] text-[#4A6B5D] font-medium mt-1">
                     Tap avatar to upload profile photo
                   </p>
+                  {avatarUrl && (
+                    <button
+                      type="button"
+                      onClick={handleResetAvatar}
+                      disabled={uploadingAvatar || resettingAvatar}
+                      className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#6B7280] hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>
+                        {resettingAvatar ? "Resetting..." : "Reset to default"}
+                      </span>
+                    </button>
+                  )}
                 </div>
               </div>
 

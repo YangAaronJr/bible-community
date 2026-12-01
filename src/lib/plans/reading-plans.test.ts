@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   BIBLE_BOOKS,
-  BIBLE_MOVEMENTS,
   chapterKey,
   combineDailyReadings,
   encodeSharedCustomPlan,
-  getActivePlanBooks,
   getNextUnreadChapters,
   getSharedPlanTitle,
   isRestDay,
@@ -121,12 +119,6 @@ describe("reading-plans", () => {
   });
 
   describe("unified plan & Journey helpers", () => {
-    it("covers all 66 books across BIBLE_MOVEMENTS", () => {
-      const movementBooks = BIBLE_MOVEMENTS.flatMap((m) => m.books);
-      expect(movementBooks).toHaveLength(66);
-      expect(new Set(movementBooks).size).toBe(66);
-    });
-
     it("resolves unified plan sequences and next unread chapters", () => {
       const seq = resolveUnifiedPlanSequence({
         presetId: null,
@@ -146,16 +138,7 @@ describe("reading-plans", () => {
       ).toEqual([{ book: "Jude", chapter: 1 }]);
     });
 
-    it("collects active plan books and checks Sabbath rest days", () => {
-      const books = getActivePlanBooks([
-        { presetId: "gospels-psalms", books: [] },
-        { presetId: null, books: ["Romans"] },
-      ]);
-      expect(books.has("Matthew")).toBe(true);
-      expect(books.has("Psalms")).toBe(true);
-      expect(books.has("Romans")).toBe(true);
-      expect(books.has("Genesis")).toBe(false);
-
+    it("checks Sabbath rest days", () => {
       const sunday = new Date("2026-11-15T12:00:00Z"); // Sunday = 0
       expect(isRestDay([0], sunday)).toBe(true);
       expect(isRestDay([3], sunday)).toBe(false);

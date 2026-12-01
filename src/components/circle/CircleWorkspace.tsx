@@ -22,10 +22,7 @@ import QuietPageHeader, {
 import { OliveBranchMark } from "@/components/ui/MinimalIllustrations";
 import { getSharedPlanTitle } from "@/lib/plans/reading-plans";
 import { createClient } from "@/lib/supabase/client";
-import type {
-  CircleInfo,
-  CircleMemberProfile,
-} from "@/components/circle/CircleManager";
+import type { CircleInfo, CircleMemberProfile } from "@/lib/types/circle";
 import CircleDocsView from "@/components/circle/CircleDocsView";
 import CircleFeed from "@/components/circle/CircleFeed";
 import CirclePrayerSection from "@/components/circle/CirclePrayerSection";

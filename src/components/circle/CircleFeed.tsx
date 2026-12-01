@@ -2,10 +2,7 @@
 
 import ChatThread from "@/components/chat/ChatThread";
 import { ThemeSettingsCluster } from "@/components/ui/QuietPageHeader";
-import type {
-  CircleInfo,
-  CircleMemberProfile,
-} from "@/components/circle/CircleManager";
+import type { CircleInfo, CircleMemberProfile } from "@/lib/types/circle";
 
 interface CircleFeedProps {
   circle: CircleInfo;

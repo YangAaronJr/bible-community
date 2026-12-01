@@ -3,7 +3,6 @@ import {
   clearChapterCache,
   extractVerseText,
   fetchChapter,
-  fetchChapterWEB,
   isValidTranslation,
 } from "./bible-api";
 
@@ -161,7 +160,7 @@ describe("bible-api", () => {
           });
         vi.stubGlobal("fetch", fetchMock);
 
-        const res = await fetchChapterWEB(book, 1);
+        const res = await fetchChapter(book, 1, "WEB");
         expect(fetchMock).toHaveBeenCalledTimes(2);
         expect(fetchMock.mock.calls[1][0]).toBe(
           `https://bible-api.com/${encodeURIComponent(

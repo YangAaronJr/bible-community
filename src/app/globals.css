@@ -12,7 +12,6 @@
   --charcoal: #1F2937;
   --charcoal-muted: #6B7280;
   --sage-50: #EBF1EE;
-  --sage-100: #EBF1EE;
   --sage-200: #CFE0D6;
   --sage-600: #4A6B5D;
   --sage-700: #3D5A4E;
@@ -30,7 +29,6 @@
   --charcoal: #F3F2EE;
   --charcoal-muted: #A3A19A;
   --sage-50: #212B25;
-  --sage-100: #212B25;
   --sage-200: #324439;
   --sage-600: #7C9A82;
   --sage-700: #63826A;
@@ -49,7 +47,6 @@
   --color-charcoal: var(--charcoal);
   --color-charcoal-muted: var(--charcoal-muted);
   --color-sage-50: var(--sage-50);
-  --color-sage-100: var(--sage-100);
   --color-sage-200: var(--sage-200);
   --color-sage-600: var(--sage-600);
   --color-sage-700: var(--sage-700);

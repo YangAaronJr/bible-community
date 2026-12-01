@@ -5,7 +5,12 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import ThemeToggleButton from "@/components/ui/ThemeToggleButton";
 import { createClient } from "@/lib/supabase/client";
-import { resolveNavbarVariant, type NavbarVariant } from "@/lib/ui/nav-mode";
+import {
+  resolveNavbarVariant,
+  shouldShowBottomNav,
+  shouldShowBrandedHeader,
+  type NavbarVariant,
+} from "@/lib/ui/nav-mode";
 
 export interface NavbarProps {
   variant?: NavbarVariant;
@@ -261,9 +266,13 @@ export default function Navbar({
     false;
   const isJourneyActive = pathname?.startsWith("/journey") ?? false;
 
-  const showBrandedHeader =
-    activeVariant === "home" || activeVariant === "login";
-  const showBottomNav = activeVariant !== "login" && !hideBottomNav;
+  const showBrandedHeader = variant
+    ? variant !== "inner"
+    : shouldShowBrandedHeader(pathname ?? "/");
+  const showBottomNav = shouldShowBottomNav(pathname ?? "/", {
+    hideBottomNav: hideBottomNav ? true : undefined,
+    variant: activeVariant,
+  });
 
   if (!showBrandedHeader && !showBottomNav) {
     return null;
