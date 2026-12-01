@@ -653,9 +653,10 @@ export default function PlansPage() {
                         <button
                           type="button"
                           onClick={() => handleActivateSchedule(sched.id)}
-                          className="px-3 py-1 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:border-[#4A6B5D] transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs font-medium transition-colors cursor-pointer shrink-0"
                         >
-                          Use
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Use Plan</span>
                         </button>
                       )}
 
@@ -735,9 +736,10 @@ export default function PlansPage() {
                       <button
                         type="button"
                         onClick={() => selectPresetPlan(preset.id)}
-                        className="px-3 py-1 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:border-[#4A6B5D] transition-colors cursor-pointer shrink-0"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs font-medium transition-colors cursor-pointer shrink-0"
                       >
-                        Use
+                        <RefreshCw className="w-3 h-3" />
+                        <span>Use Plan</span>
                       </button>
                     )}
                   </div>
