@@ -15,10 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import type {
-  CircleInfo,
-  CircleMemberProfile,
-} from "@/components/circle/CircleManager";
+import type { CircleInfo, CircleMemberProfile } from "@/lib/types/circle";
 
 interface CircleDocRow {
   id: string;

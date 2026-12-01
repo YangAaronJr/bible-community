@@ -4,10 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { CheckCircle2, Heart, Loader2, Send, Trash2 } from "lucide-react";
 import { getInitials } from "@/components/ui/Navbar";
 import { createClient } from "@/lib/supabase/client";
-import type {
-  CircleInfo,
-  CircleMemberProfile,
-} from "@/components/circle/CircleManager";
+import type { CircleInfo, CircleMemberProfile } from "@/lib/types/circle";
 
 interface PrayerRequestRow {
   id: string;

@@ -72,27 +72,3 @@ export function FellowshipRingsMark({
     </svg>
   );
 }
-
-/** Minimal quiet lamp/candle line drawing for prayer & reflection states. */
-export function CandleMark({
-  className = "w-8 h-8 text-[#4A6B5D]",
-  ...props
-}: SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      viewBox="0 0 36 36"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-      {...props}
-    >
-      <path d="M18 6c2 2.5 2.5 4.5 1 6.5a2.2 2.2 0 0 1-2 0C15.5 10.5 16 8.5 18 6z" />
-      <rect x="14" y="15" width="8" height="13" rx="2" />
-      <path d="M11 28h14" />
-    </svg>
-  );
-}
