@@ -119,9 +119,107 @@ function buildGospelsAndPsalmsSequence(): ChapterRef[] {
   return sequence;
 }
 
+const OT_BOOK_NAMES = BIBLE_BOOKS.filter((b) => b.testament === "OT").map(
+  (b) => b.name
+);
+
 const NT_BOOK_NAMES = BIBLE_BOOKS.filter((b) => b.testament === "NT").map(
   (b) => b.name
 );
+
+const EPISTLE_BOOK_NAMES = [
+  "Romans",
+  "1 Corinthians",
+  "2 Corinthians",
+  "Galatians",
+  "Ephesians",
+  "Philippians",
+  "Colossians",
+  "1 Thessalonians",
+  "2 Thessalonians",
+  "1 Timothy",
+  "2 Timothy",
+  "Titus",
+  "Philemon",
+  "Hebrews",
+  "James",
+  "1 Peter",
+  "2 Peter",
+  "1 John",
+  "2 John",
+  "3 John",
+  "Jude",
+];
+
+export interface BookGroupPreset {
+  id: string;
+  label: string;
+  books: string[];
+}
+
+export const BOOK_GROUP_PRESETS: BookGroupPreset[] = [
+  {
+    id: "gospels",
+    label: "Gospels",
+    books: ["Matthew", "Mark", "Luke", "John"],
+  },
+  {
+    id: "epistles",
+    label: "Epistles",
+    books: EPISTLE_BOOK_NAMES,
+  },
+  {
+    id: "psalms-proverbs",
+    label: "Psalms & Proverbs",
+    books: ["Psalms", "Proverbs"],
+  },
+  {
+    id: "whole-nt",
+    label: "Whole NT",
+    books: NT_BOOK_NAMES,
+  },
+  {
+    id: "whole-ot",
+    label: "Whole OT",
+    books: OT_BOOK_NAMES,
+  },
+];
+
+export const MIN_CHAPTERS_PER_DAY = 1;
+export const MAX_CHAPTERS_PER_DAY = 50;
+
+/** Clamps a user-entered daily pace to a valid integer in [1, 50]. */
+export function clampChaptersPerDay(value: number): number {
+  if (!Number.isFinite(value)) return MIN_CHAPTERS_PER_DAY;
+  return Math.min(
+    MAX_CHAPTERS_PER_DAY,
+    Math.max(MIN_CHAPTERS_PER_DAY, Math.round(value))
+  );
+}
+
+/** Formats a live summary such as "42 chapters · ~3 weeks at 2 ch/day". */
+export function formatPlanDurationSummary(
+  totalChapters: number,
+  chaptersPerDay: number
+): string {
+  const chapters = Math.max(0, Math.round(totalChapters));
+  if (chapters === 0) return "0 chapters";
+  const pace = clampChaptersPerDay(chaptersPerDay);
+  const days = Math.max(1, Math.ceil(chapters / pace));
+
+  let duration: string;
+  if (days < 14) {
+    duration = `~${days} ${days === 1 ? "day" : "days"}`;
+  } else if (days < 60) {
+    const weeks = Math.max(1, Math.round(days / 7));
+    duration = `~${weeks} ${weeks === 1 ? "week" : "weeks"}`;
+  } else {
+    const months = Math.max(1, Math.round(days / 30));
+    duration = `~${months} ${months === 1 ? "month" : "months"}`;
+  }
+
+  return `${chapters} ${chapters === 1 ? "chapter" : "chapters"} · ${duration} at ${pace} ch/day`;
+}
 
 export const READING_PLAN_PRESETS: ReadingPlanPreset[] = [
   {
