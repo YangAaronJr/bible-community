@@ -364,7 +364,7 @@ export default function Navbar({
           aria-label="Primary Bottom Navigation"
           className="fixed bottom-0 inset-x-0 z-30 bg-[#FAF9F6]/95 backdrop-blur-md border-t border-[#E6E1D6]"
         >
-          <div className="max-w-xl mx-auto px-4 pt-2 pb-4 flex items-center justify-around">
+          <div className="max-w-xl mx-auto px-4 pt-2 pb-[max(1rem,calc(0.5rem+env(safe-area-inset-bottom)))] flex items-center justify-around">
             <Link
               href="/"
               className={`flex flex-col items-center gap-1 px-3 py-1 rounded-xl transition-colors ${
