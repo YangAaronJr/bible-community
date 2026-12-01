@@ -12,6 +12,7 @@ import {
   Loader2,
   LogOut,
   RefreshCw,
+  RotateCcw,
   RotateCw,
   UserMinus,
   Users,
@@ -70,6 +71,7 @@ export default function CircleSettingsView({
 
   const [loading, setLoading] = useState(true);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [resettingAvatar, setResettingAvatar] = useState(false);
   const [savingName, setSavingName] = useState(false);
   const [savingPlan, setSavingPlan] = useState(false);
   const [planModalOpen, setPlanModalOpen] = useState(false);
@@ -284,6 +286,51 @@ export default function CircleSettingsView({
       });
     } finally {
       setUploadingAvatar(false);
+    }
+  }
+
+  async function handleResetAvatar() {
+    if (!circle || !avatarUrl || uploadingAvatar || resettingAvatar) return;
+
+    setResettingAvatar(true);
+    setFeedback(null);
+    const previousAvatarUrl = avatarUrl;
+    const supabase = createClient();
+
+    try {
+      const { error: updateError } = await supabase
+        .from("circles")
+        .update({ avatar_url: null })
+        .eq("id", circle.id);
+
+      if (updateError) throw updateError;
+
+      const oldPath = extractStorageObjectPath(
+        previousAvatarUrl,
+        "circle-avatars"
+      );
+      if (oldPath) {
+        try {
+          await supabase.storage.from("circle-avatars").remove([oldPath]);
+        } catch {
+          // Best-effort cleanup of removed circle avatar
+        }
+      }
+
+      setAvatarUrl(null);
+      setCircle((prev) => (prev ? { ...prev, avatar_url: null } : prev));
+      setFeedback({ type: "success", text: "Circle photo reset to default." });
+      onCircleUpdated?.();
+    } catch (err: unknown) {
+      setFeedback({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Could not reset circle photo.",
+      });
+    } finally {
+      setResettingAvatar(false);
     }
   }
 
@@ -620,7 +667,7 @@ export default function CircleSettingsView({
               type="file"
               accept="image/*"
               onChange={handleAvatarUpload}
-              disabled={uploadingAvatar}
+              disabled={uploadingAvatar || resettingAvatar}
               className="hidden"
             />
           </label>
@@ -632,6 +679,19 @@ export default function CircleSettingsView({
             <p className="text-[11px] text-[#4A6B5D] dark:text-[#7C9A82] font-medium mt-0.5">
               Tap avatar to upload circle photo
             </p>
+            {avatarUrl && (
+              <button
+                type="button"
+                onClick={handleResetAvatar}
+                disabled={uploadingAvatar || resettingAvatar}
+                className="mt-1.5 inline-flex items-center gap-1 text-[11px] font-medium text-[#6B7280] dark:text-[#A1A19A] hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>
+                  {resettingAvatar ? "Resetting..." : "Reset to default"}
+                </span>
+              </button>
+            )}
           </div>
         </div>
 
