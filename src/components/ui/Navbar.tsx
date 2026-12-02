@@ -63,73 +63,218 @@ export default function Navbar({
   );
   const [clientAuthResolved, setClientAuthResolved] = useState(false);
   const [hasSocialBadge, setHasSocialBadge] = useState(false);
+  const [hasHomeBadge, setHasHomeBadge] = useState(false);
 
   const authResolved = initialUserId !== undefined || clientAuthResolved;
 
   const refreshSocialBadge = useCallback(async (uid: string) => {
     const supabase = createClient();
     try {
-      const { data: friendships } = await supabase
-        .from("friendships")
-        .select("id, addressee_id, status")
-        .or(`requester_id.eq.${uid},addressee_id.eq.${uid}`);
+      const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
+      const [
+        { data: friendships },
+        { data: memberships },
+        { data: unreadNotif },
+      ] = await Promise.all([
+        supabase
+          .from("friendships")
+          .select("id, addressee_id, status")
+          .or(`requester_id.eq.${uid},addressee_id.eq.${uid}`),
+        supabase
+          .from("circle_members")
+          .select("circle_id")
+          .eq("user_id", uid),
+        supabase
+          .from("notifications")
+          .select("id")
+          .eq("user_id", uid)
+          .is("read_at", null)
+          .is("dismissed_at", null)
+          .limit(1)
+          .maybeSingle(),
+      ]);
+
+      // 1. Social badge: incoming friend requests or unread 1-on-1 DMs
       const hasIncoming = (friendships || []).some(
         (f) => f.status === "pending" && f.addressee_id === uid
       );
       if (hasIncoming) {
         setHasSocialBadge(true);
+      } else {
+        const acceptedIds = (friendships || [])
+          .filter((f) => f.status === "accepted")
+          .map((f) => f.id);
+
+        if (acceptedIds.length === 0) {
+          setHasSocialBadge(false);
+        } else {
+          const [{ data: readStates }, ...latestResults] = await Promise.all([
+            supabase
+              .from("user_read_states")
+              .select("scope_id, last_read_at")
+              .eq("user_id", uid)
+              .eq("scope_type", "dm")
+              .in("scope_id", acceptedIds),
+            ...acceptedIds.map((fid) =>
+              supabase
+                .from("messages")
+                .select("friendship_id, created_at")
+                .eq("friendship_id", fid)
+                .neq("sender_id", uid)
+                .order("created_at", { ascending: false })
+                .limit(1)
+                .maybeSingle()
+            ),
+          ]);
+
+          const readMap = new Map(
+            (readStates || []).map((r) => [r.scope_id, r.last_read_at])
+          );
+
+          const unread = latestResults.some(({ data: m }) => {
+            if (!m?.friendship_id) return false;
+            const localLastRead =
+              typeof window !== "undefined"
+                ? localStorage.getItem(`dm_last_read_${m.friendship_id}`)
+                : null;
+            const lastReadMs = getLatestReadMs(
+              readMap.get(m.friendship_id),
+              localLastRead
+            );
+            return (
+              lastReadMs === 0 || new Date(m.created_at).getTime() > lastReadMs
+            );
+          });
+
+          setHasSocialBadge(unread);
+        }
+      }
+
+      // 2. Home badge: granular notifications, unread circle activity, or undismissed plan updates
+      if (unreadNotif?.id) {
+        setHasHomeBadge(true);
         return;
       }
 
-      const acceptedIds = (friendships || [])
-        .filter((f) => f.status === "accepted")
-        .map((f) => f.id);
-
-      if (acceptedIds.length === 0) {
-        setHasSocialBadge(false);
+      const circleIds = (memberships || []).map((m) => m.circle_id);
+      if (circleIds.length === 0) {
+        setHasHomeBadge(false);
         return;
       }
 
-      const [{ data: readStates }, ...latestResults] = await Promise.all([
+      const [
+        { data: circleReadStates },
+        { data: recentMsgs },
+        { data: recentPrayers },
+        { data: recentDocs },
+        { data: recentPlanUpdates },
+      ] = await Promise.all([
         supabase
           .from("user_read_states")
-          .select("scope_id, last_read_at")
+          .select("scope_type, scope_id, last_read_at")
           .eq("user_id", uid)
-          .eq("scope_type", "dm")
-          .in("scope_id", acceptedIds),
-        ...acceptedIds.map((fid) =>
-          supabase
-            .from("messages")
-            .select("friendship_id, created_at")
-            .eq("friendship_id", fid)
-            .neq("sender_id", uid)
-            .order("created_at", { ascending: false })
-            .limit(1)
-            .maybeSingle()
-        ),
+          .in("scope_type", [
+            "circle",
+            "circle_activity",
+            "circle_plan_update",
+          ]),
+        supabase
+          .from("messages")
+          .select("circle_id, created_at")
+          .in("circle_id", circleIds)
+          .is("recipient_id", null)
+          .neq("sender_id", uid)
+          .gte("created_at", since24h)
+          .order("created_at", { ascending: false })
+          .limit(20),
+        supabase
+          .from("prayer_requests")
+          .select("circle_id, created_at")
+          .in("circle_id", circleIds)
+          .neq("user_id", uid)
+          .gte("created_at", since24h)
+          .order("created_at", { ascending: false })
+          .limit(10),
+        supabase
+          .from("circle_docs")
+          .select("circle_id, updated_at")
+          .in("circle_id", circleIds)
+          .neq("updated_by", uid)
+          .gte("updated_at", since24h)
+          .order("updated_at", { ascending: false })
+          .limit(10),
+        supabase
+          .from("circle_plan_updates")
+          .select("id, circle_id")
+          .in("circle_id", circleIds)
+          .neq("actor_id", uid)
+          .gte("created_at", since7d)
+          .limit(10),
       ]);
 
-      const readMap = new Map(
-        (readStates || []).map((r) => [r.scope_id, r.last_read_at])
+      const dismissedPlanIds = new Set<string>();
+      const circleReadMsMap = new Map<string, number>();
+      for (const rs of circleReadStates || []) {
+        if (rs.scope_type === "circle_plan_update") {
+          dismissedPlanIds.add(rs.scope_id);
+        } else {
+          const prev = circleReadMsMap.get(rs.scope_id) ?? 0;
+          const next = new Date(rs.last_read_at).getTime();
+          if (Number.isFinite(next) && next > prev) {
+            circleReadMsMap.set(rs.scope_id, next);
+          }
+        }
+      }
+
+      const hasPlanUpdate = (recentPlanUpdates || []).some((pu) => {
+        const localDismissed =
+          typeof window !== "undefined" &&
+          localStorage.getItem(`dismissed_plan_update_${pu.id}`) === "1";
+        return !localDismissed && !dismissedPlanIds.has(pu.id);
+      });
+      if (hasPlanUpdate) {
+        setHasHomeBadge(true);
+        return;
+      }
+
+      const latestByCircle = new Map<string, number>();
+      const record = (cid: string | null, iso: string) => {
+        if (!cid) return;
+        const ms = new Date(iso).getTime();
+        const prev = latestByCircle.get(cid) ?? 0;
+        if (Number.isFinite(ms) && ms > prev) latestByCircle.set(cid, ms);
+      };
+      for (const m of recentMsgs || []) record(m.circle_id, m.created_at);
+      for (const p of recentPrayers || []) record(p.circle_id, p.created_at);
+      for (const d of recentDocs || []) record(d.circle_id, d.updated_at);
+
+      const hasCircleActivity = Array.from(latestByCircle.entries()).some(
+        ([cid, latestMs]) => {
+          const localRoom =
+            typeof window !== "undefined"
+              ? localStorage.getItem(`circle_room_last_read_${cid}`)
+              : null;
+          const localChat =
+            typeof window !== "undefined"
+              ? localStorage.getItem(`circle_chat_last_read_${cid}`)
+              : null;
+          const dbIso = circleReadMsMap.get(cid)
+            ? new Date(circleReadMsMap.get(cid)!).toISOString()
+            : undefined;
+          const lastReadMs = Math.max(
+            getLatestReadMs(dbIso, localRoom),
+            getLatestReadMs(undefined, localChat)
+          );
+          return lastReadMs === 0 || latestMs > lastReadMs;
+        }
       );
 
-      const unread = latestResults.some(({ data: m }) => {
-        if (!m?.friendship_id) return false;
-        const localLastRead =
-          typeof window !== "undefined"
-            ? localStorage.getItem(`dm_last_read_${m.friendship_id}`)
-            : null;
-        const lastReadMs = getLatestReadMs(
-          readMap.get(m.friendship_id),
-          localLastRead
-        );
-        return lastReadMs === 0 || new Date(m.created_at).getTime() > lastReadMs;
-      });
-
-      setHasSocialBadge(unread);
+      setHasHomeBadge(hasCircleActivity);
     } catch {
       setHasSocialBadge(false);
+      setHasHomeBadge(false);
     }
   }, []);
 
@@ -156,6 +301,7 @@ export default function Navbar({
             setDisplayName(null);
             setAvatarUrl(null);
             setHasSocialBadge(false);
+            setHasHomeBadge(false);
             setClientAuthResolved(true);
             return;
           }
@@ -226,6 +372,32 @@ export default function Navbar({
           if (msg.friendship_id && msg.sender_id !== resolvedUserId) {
             refreshSocialBadge(resolvedUserId);
           }
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${resolvedUserId}`,
+        },
+        () => {
+          refreshSocialBadge(resolvedUserId);
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "prayer_requests" },
+        () => {
+          refreshSocialBadge(resolvedUserId);
+        }
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "circle_plan_updates" },
+        () => {
+          refreshSocialBadge(resolvedUserId);
         }
       )
       .on(
@@ -374,9 +546,9 @@ export default function Navbar({
               }`}
             >
               <div
-                className={
+                className={`relative ${
                   isHomeActive ? "bg-[#EBF1EE] p-1.5 rounded-xl" : "p-1.5"
-                }
+                }`}
               >
                 <svg
                   className="w-5 h-5"
@@ -390,6 +562,9 @@ export default function Navbar({
                     strokeLinejoin="round"
                   />
                 </svg>
+                {hasHomeBadge && (
+                  <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-[#4A6B5D] ring-2 ring-[#FAF9F6] dark:ring-[#141413]" />
+                )}
               </div>
               <span className="text-[10.5px] font-medium tracking-tight">
                 Home

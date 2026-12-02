@@ -261,19 +261,19 @@ export type Database = {
       user_read_states: {
         Row: {
           user_id: string;
-          scope_type: "circle" | "dm";
+          scope_type: "circle" | "dm" | "circle_activity" | "circle_plan_update";
           scope_id: string;
           last_read_at: string;
         };
         Insert: {
           user_id: string;
-          scope_type: "circle" | "dm";
+          scope_type: "circle" | "dm" | "circle_activity" | "circle_plan_update";
           scope_id: string;
           last_read_at?: string;
         };
         Update: {
           user_id?: string;
-          scope_type?: "circle" | "dm";
+          scope_type?: "circle" | "dm" | "circle_activity" | "circle_plan_update";
           scope_id?: string;
           last_read_at?: string;
         };
@@ -507,6 +507,54 @@ export type Database = {
         };
         Relationships: [];
       };
+      notifications: {
+        Row: {
+          id: string;
+          user_id: string;
+          actor_id: string | null;
+          kind: "prayer_tap" | "thread_reply" | "mention" | "verse_note";
+          circle_id: string | null;
+          friendship_id: string | null;
+          source_id: string | null;
+          title: string;
+          body: string | null;
+          href: string;
+          read_at: string | null;
+          dismissed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          actor_id?: string | null;
+          kind: "prayer_tap" | "thread_reply" | "mention" | "verse_note";
+          circle_id?: string | null;
+          friendship_id?: string | null;
+          source_id?: string | null;
+          title: string;
+          body?: string | null;
+          href: string;
+          read_at?: string | null;
+          dismissed_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          actor_id?: string | null;
+          kind?: "prayer_tap" | "thread_reply" | "mention" | "verse_note";
+          circle_id?: string | null;
+          friendship_id?: string | null;
+          source_id?: string | null;
+          title?: string;
+          body?: string | null;
+          href?: string;
+          read_at?: string | null;
+          dismissed_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -553,6 +601,14 @@ export type Database = {
       };
       prune_stale_push_subscriptions: {
         Args: { p_recipient_id: string; p_endpoints: string[] };
+        Returns: number;
+      };
+      get_event_push_subscriptions: {
+        Args: { p_circle_id?: string | null; p_friendship_id?: string | null };
+        Returns: { user_id: string; endpoint: string; p256dh: string; auth: string }[];
+      };
+      prune_stale_push_endpoints: {
+        Args: { p_endpoints: string[] };
         Returns: number;
       };
     };

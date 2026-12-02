@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { CheckCircle2, Heart, Loader2, Send, Trash2 } from "lucide-react";
 import { getInitials } from "@/components/ui/Navbar";
+import { triggerEventPush } from "@/lib/notifications/push-client";
 import { createClient } from "@/lib/supabase/client";
 import type { CircleInfo, CircleMemberProfile } from "@/lib/types/circle";
 
@@ -140,10 +141,11 @@ export default function CirclePrayerSection({
     setError(null);
 
     const supabase = createClient();
+    const trimmed = newContent.trim();
     const { error: insertErr } = await supabase.from("prayer_requests").insert({
       circle_id: circle.id,
       user_id: currentUserId,
-      content: newContent.trim(),
+      content: trimmed,
       is_answered: false,
     });
 
@@ -152,6 +154,11 @@ export default function CirclePrayerSection({
       setError("Could not share prayer request. Please try again.");
       return;
     }
+    triggerEventPush({
+      eventType: "prayer_request",
+      circleId: circle.id,
+      preview: trimmed,
+    });
     setNewContent("");
     await loadPrayers();
   }

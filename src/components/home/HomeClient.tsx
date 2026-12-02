@@ -7,9 +7,12 @@ import {
   BookMarked,
   BookOpen,
   Check,
+  Heart,
   Loader2,
+  MessageSquare,
   SlidersHorizontal,
   Sparkles,
+  X,
 } from "lucide-react";
 import Navbar, { getInitials } from "@/components/ui/Navbar";
 import { OliveBranchMark } from "@/components/ui/MinimalIllustrations";
@@ -77,11 +80,25 @@ interface CirclePlanUpdate {
   createdAt: string;
 }
 
+interface GranularNotificationUpdate {
+  kind: "notification";
+  id: string;
+  notificationId: string;
+  notificationKind: "prayer_tap" | "thread_reply" | "mention" | "verse_note";
+  actorName: string;
+  avatarUrl: string | null;
+  title: string;
+  body: string | null;
+  href: string;
+  createdAt: string;
+}
+
 type UpdateItem =
   | FriendDmUpdate
   | FriendRequestUpdate
   | CircleActivityUpdate
-  | CirclePlanUpdate;
+  | CirclePlanUpdate
+  | GranularNotificationUpdate;
 
 interface CustomScheduleState {
   title: string;
@@ -201,31 +218,49 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
       }
     : null;
 
-  // Fetch minimalist Updates: pending incoming requests, unread 1-on-1 DMs & Circle activity
+  // Fetch minimalist Updates: pending incoming requests, unread 1-on-1 DMs, granular notifications & Circle activity
   const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const [{ data: friendships }, { data: memberships }, { data: readStates }] =
-    await Promise.all([
-      supabase
-        .from("friendships")
-        .select("id, requester_id, addressee_id, status, created_at")
-        .or(`requester_id.eq.${user.id},addressee_id.eq.${user.id}`),
-      supabase
-        .from("circle_members")
-        .select("circle_id")
-        .eq("user_id", user.id),
-      supabase
-        .from("user_read_states")
-        .select("scope_type, scope_id, last_read_at")
-        .eq("user_id", user.id),
-    ]);
+  const [
+    { data: friendships },
+    { data: memberships },
+    { data: readStates },
+    { data: rawNotifications },
+  ] = await Promise.all([
+    supabase
+      .from("friendships")
+      .select("id, requester_id, addressee_id, status, created_at")
+      .or(`requester_id.eq.${user.id},addressee_id.eq.${user.id}`),
+    supabase
+      .from("circle_members")
+      .select("circle_id")
+      .eq("user_id", user.id),
+    supabase
+      .from("user_read_states")
+      .select("scope_type, scope_id, last_read_at")
+      .eq("user_id", user.id),
+    supabase
+      .from("notifications")
+      .select("id, actor_id, kind, title, body, href, created_at")
+      .eq("user_id", user.id)
+      .is("read_at", null)
+      .is("dismissed_at", null)
+      .order("created_at", { ascending: false })
+      .limit(12),
+  ]);
 
   const dmReadMap = new Map<string, string>();
   const circleReadMap = new Map<string, string>();
+  const circleActivityReadMap = new Map<string, string>();
+  const planUpdateDismissMap = new Map<string, string>();
   for (const rs of readStates || []) {
     if (rs.scope_type === "dm") {
       dmReadMap.set(rs.scope_id, rs.last_read_at);
     } else if (rs.scope_type === "circle") {
       circleReadMap.set(rs.scope_id, rs.last_read_at);
+    } else if (rs.scope_type === "circle_activity") {
+      circleActivityReadMap.set(rs.scope_id, rs.last_read_at);
+    } else if (rs.scope_type === "circle_plan_update") {
+      planUpdateDismissMap.set(rs.scope_id, rs.last_read_at);
     }
   }
 
@@ -281,19 +316,25 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
     }
   }
 
-  // Hydrate profiles for both unread DM senders and incoming friend requests
+  // Hydrate profiles for unread DM senders, incoming friend requests & granular notifications
   const actorIdsToHydrate = Array.from(
     new Set([
       ...unreadDms.map((d) => d.senderId),
       ...incomingRequests.map((r) => r.requester_id),
+      ...(rawNotifications || [])
+        .map((n) => n.actor_id)
+        .filter((id): id is string => Boolean(id)),
     ])
   );
 
-  if (actorIdsToHydrate.length > 0) {
-    const { data: profs } = await supabase
-      .from("profiles")
-      .select("id, display_name, avatar_url")
-      .in("id", actorIdsToHydrate);
+  if (actorIdsToHydrate.length > 0 || (rawNotifications || []).length > 0) {
+    const { data: profs } =
+      actorIdsToHydrate.length > 0
+        ? await supabase
+            .from("profiles")
+            .select("id, display_name, avatar_url")
+            .in("id", actorIdsToHydrate)
+        : { data: [] };
     const profMap = new Map((profs || []).map((p) => [p.id, p]));
 
     for (const dm of unreadDms) {
@@ -319,6 +360,22 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
         actorName: prof?.display_name || "Fellow Reader",
         avatarUrl: prof?.avatar_url || null,
         createdAt: req.created_at,
+      });
+    }
+
+    for (const n of rawNotifications || []) {
+      const prof = n.actor_id ? profMap.get(n.actor_id) : undefined;
+      items.push({
+        kind: "notification",
+        id: `notif-${n.id}`,
+        notificationId: n.id,
+        notificationKind: n.kind,
+        actorName: prof?.display_name || "Fellow Reader",
+        avatarUrl: prof?.avatar_url || null,
+        title: n.title,
+        body: n.body,
+        href: n.href,
+        createdAt: n.created_at,
       });
     }
   }
@@ -418,10 +475,11 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
     for (const pu of recentPlanUpdates || []) {
       if (seenPlanUpdateCircle.has(pu.circle_id)) continue;
       seenPlanUpdateCircle.add(pu.circle_id);
-      const dismissed =
+      const dismissedLocal =
         typeof window !== "undefined" &&
         localStorage.getItem(`dismissed_plan_update_${pu.id}`) === "1";
-      if (dismissed) continue;
+      const dismissedRemote = planUpdateDismissMap.has(pu.id);
+      if (dismissedLocal || dismissedRemote) continue;
       const c = circleById.get(pu.circle_id);
       if (!c) continue;
       items.push({
@@ -466,6 +524,7 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
           : null;
       const lastReadMs = getLatestTimestampMs(
         circleReadMap.get(c.id),
+        circleActivityReadMap.get(c.id),
         localRoomRead,
         localChatRead
       );
@@ -490,7 +549,7 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
     progressMap: map,
     activeCustomSchedule,
     activeCirclePlan,
-    updates: items.slice(0, 6),
+    updates: items.slice(0, 10),
   };
 }
 
@@ -563,6 +622,16 @@ export default function HomeClient({
 
     const channel = supabase
       .channel(`home-updates-${userId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "notifications",
+          filter: `user_id=eq.${userId}`,
+        },
+        refreshSnapshot
+      )
       .on(
         "postgres_changes",
         {
@@ -653,11 +722,112 @@ export default function HomeClient({
     }
   }
 
-  function handleDismissPlanUpdate(updateId: string) {
+  async function handleDismissPlanUpdate(updateId: string) {
     if (typeof window !== "undefined") {
       localStorage.setItem(`dismissed_plan_update_${updateId}`, "1");
     }
     setUpdates((prev) => prev.filter((u) => u.id !== updateId));
+    if (!userId) return;
+    const supabase = createClient();
+    await supabase.from("user_read_states").upsert(
+      {
+        user_id: userId,
+        scope_type: "circle_plan_update",
+        scope_id: updateId,
+        last_read_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id,scope_type,scope_id" }
+    );
+  }
+
+  async function handleMarkCircleActivityRead(circleId: string) {
+    const nowIso = new Date().toISOString();
+    if (typeof window !== "undefined") {
+      localStorage.setItem(`circle_room_last_read_${circleId}`, nowIso);
+    }
+    setUpdates((prev) => prev.filter((u) => u.id !== `circle-${circleId}`));
+    if (!userId) return;
+    const supabase = createClient();
+    await supabase.from("user_read_states").upsert(
+      {
+        user_id: userId,
+        scope_type: "circle_activity",
+        scope_id: circleId,
+        last_read_at: nowIso,
+      },
+      { onConflict: "user_id,scope_type,scope_id" }
+    );
+  }
+
+  async function handleReadNotification(notificationId: string) {
+    setUpdates((prev) =>
+      prev.filter((u) => u.id !== `notif-${notificationId}`)
+    );
+    if (!userId) return;
+    const supabase = createClient();
+    await supabase
+      .from("notifications")
+      .update({ read_at: new Date().toISOString() })
+      .eq("id", notificationId)
+      .eq("user_id", userId);
+  }
+
+  async function handleDismissNotification(notificationId: string) {
+    setUpdates((prev) =>
+      prev.filter((u) => u.id !== `notif-${notificationId}`)
+    );
+    if (!userId) return;
+    const supabase = createClient();
+    await supabase
+      .from("notifications")
+      .update({ dismissed_at: new Date().toISOString() })
+      .eq("id", notificationId)
+      .eq("user_id", userId);
+  }
+
+  async function handleMarkAllRead() {
+    if (!userId) return;
+    const nowIso = new Date().toISOString();
+    const notifIds = updates
+      .filter((u): u is GranularNotificationUpdate => u.kind === "notification")
+      .map((u) => u.notificationId);
+    const circleActivityIds = updates
+      .filter((u): u is CircleActivityUpdate => u.kind === "circle-activity")
+      .map((u) => u.circleId);
+
+    for (const cid of circleActivityIds) {
+      if (typeof window !== "undefined") {
+        localStorage.setItem(`circle_room_last_read_${cid}`, nowIso);
+      }
+    }
+
+    setUpdates((prev) =>
+      prev.filter(
+        (u) => u.kind !== "notification" && u.kind !== "circle-activity"
+      )
+    );
+
+    const supabase = createClient();
+    await Promise.all([
+      notifIds.length > 0
+        ? supabase
+            .from("notifications")
+            .update({ read_at: nowIso })
+            .in("id", notifIds)
+            .eq("user_id", userId)
+        : Promise.resolve(),
+      circleActivityIds.length > 0
+        ? supabase.from("user_read_states").upsert(
+            circleActivityIds.map((cid) => ({
+              user_id: userId,
+              scope_type: "circle_activity" as const,
+              scope_id: cid,
+              last_read_at: nowIso,
+            })),
+            { onConflict: "user_id,scope_type,scope_id" }
+          )
+        : Promise.resolve(),
+    ]);
   }
 
   function handleJoinCirclePlanUpdate(u: CirclePlanUpdate) {
@@ -1013,12 +1183,23 @@ export default function HomeClient({
           )}
         </section>
 
-        {/* Minimalist Non-Granular Updates Feed */}
+        {/* Unified In-App Updates & Notifications Feed */}
         <section className="space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
               Updates
             </span>
+            {updates.some(
+              (u) => u.kind === "notification" || u.kind === "circle-activity"
+            ) && (
+              <button
+                type="button"
+                onClick={() => void handleMarkAllRead()}
+                className="text-[11px] font-medium text-[#4A6B5D] hover:underline cursor-pointer"
+              >
+                Mark all read
+              </button>
+            )}
           </div>
 
           {loading ? (
@@ -1154,10 +1335,82 @@ export default function HomeClient({
                       </button>
                     </div>
                   </div>
+                ) : u.kind === "notification" ? (
+                  <div
+                    key={u.id}
+                    className="w-full bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-3 flex items-center justify-between gap-2 shadow-2xs"
+                  >
+                    <Link
+                      href={u.href}
+                      onClick={() =>
+                        void handleReadNotification(u.notificationId)
+                      }
+                      className="flex items-center gap-3 min-w-0 flex-1 hover:opacity-90 transition-opacity"
+                    >
+                      <div className="relative shrink-0">
+                        <div className="w-10 h-10 rounded-full overflow-hidden bg-[#DDE6E1] text-[#4A6B5D] flex items-center justify-center text-xs font-semibold">
+                          {u.avatarUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={u.avatarUrl}
+                              alt={u.actorName}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            getInitials(u.actorName)
+                          )}
+                        </div>
+                        <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] flex items-center justify-center text-[#4A6B5D]">
+                          {u.notificationKind === "prayer_tap" ? (
+                            <Heart className="w-2.5 h-2.5 fill-current" />
+                          ) : u.notificationKind === "verse_note" ? (
+                            <BookOpen className="w-2.5 h-2.5" />
+                          ) : (
+                            <MessageSquare className="w-2.5 h-2.5" />
+                          )}
+                        </span>
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-[#1F2937] dark:text-[#F3F2EE] truncate">
+                          {u.title}
+                        </p>
+                        {u.body && (
+                          <p className="text-[11px] text-[#6B7280] dark:text-[#A1A19A] truncate">
+                            {u.body}
+                          </p>
+                        )}
+                      </div>
+                    </Link>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleDismissNotification(u.notificationId)
+                        }
+                        aria-label="Dismiss notification"
+                        className="p-1.5 rounded-lg text-[#6B7280] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                      <Link
+                        href={u.href}
+                        onClick={() =>
+                          void handleReadNotification(u.notificationId)
+                        }
+                        aria-label="Open notification"
+                        className="p-1 text-[#6B7280] hover:text-[#4A6B5D]"
+                      >
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
+                  </div>
                 ) : (
                   <Link
                     key={u.id}
                     href={`/circles/${u.circleId}`}
+                    onClick={() =>
+                      void handleMarkCircleActivityRead(u.circleId)
+                    }
                     className="w-full bg-[#F4F1EA] border border-[#E6E1D6] rounded-2xl p-3 flex items-center justify-between gap-3 hover:opacity-95 transition-all"
                   >
                     <div className="flex items-center gap-3 min-w-0">

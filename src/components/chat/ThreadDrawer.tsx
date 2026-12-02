@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { BookOpen, Loader2, Send, Trash2, X } from "lucide-react";
 import { extractStorageObjectPath } from "@/lib/storage/paths";
+import { triggerEventPush } from "@/lib/notifications/push-client";
 import { createClient } from "@/lib/supabase/client";
 import type { Database } from "@/lib/types/database";
 import {
@@ -118,6 +119,19 @@ export default function ThreadDrawer({
 
       if (inserted) {
         onReplyInserted(inserted);
+        if (mode === "dm") {
+          triggerEventPush({
+            eventType: "dm",
+            friendshipId: threadId,
+            preview: trimmed,
+          });
+        } else if (mode === "circle") {
+          triggerEventPush({
+            eventType: "circle_reply",
+            circleId: threadId,
+            preview: trimmed,
+          });
+        }
       }
       setReplyText("");
     } catch (err: unknown) {
