@@ -264,9 +264,17 @@ export default function WaystoneTrail({
 
   const zoomLevel = activeBook ? 3 : activeMovement ? 2 : 1;
 
-  const scrollToTopSmooth = useCallback(() => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }, []);
+  // Trail climbs upward from bottom (Pentateuch / first book / ch. 1) to top,
+  // so start scrolled to the bottom on initial load and after each level change.
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      window.scrollTo({
+        top: document.documentElement.scrollHeight,
+        behavior: "instant",
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [zoomLevel, selectedMovementId, selectedBookName]);
 
   const computeOrigin = useCallback(
     (nodeId?: string | null): string => {
@@ -302,7 +310,6 @@ export default function WaystoneTrail({
 
       animTimerRef.current = setTimeout(() => {
         applyChange();
-        scrollToTopSmooth();
         setAnimState(direction === "in" ? "enter-in" : "enter-out");
 
         requestAnimationFrame(() => {
@@ -312,7 +319,7 @@ export default function WaystoneTrail({
         });
       }, 170);
     },
-    [scrollToTopSmooth]
+    []
   );
 
   useEffect(() => {
