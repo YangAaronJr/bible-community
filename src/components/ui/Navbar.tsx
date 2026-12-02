@@ -4,6 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import ThemeToggleButton from "@/components/ui/ThemeToggleButton";
+import {
+  fetchDmReadStates,
+  fetchLatestIncomingDms,
+  getLatestReadMs,
+  isDmUnread,
+} from "@/lib/chat/unread-dms";
 import { createClient } from "@/lib/supabase/client";
 import {
   resolveNavbarVariant,
@@ -25,18 +31,6 @@ export function getInitials(name: string | null | undefined): string {
   const parts = name.trim().split(/\s+/);
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
-function getLatestReadMs(
-  dbIso: string | undefined,
-  localIso: string | null
-): number {
-  const dbMs = dbIso ? new Date(dbIso).getTime() : 0;
-  const localMs = localIso ? new Date(localIso).getTime() : 0;
-  return Math.max(
-    Number.isFinite(dbMs) ? dbMs : 0,
-    Number.isFinite(localMs) ? localMs : 0
-  );
 }
 
 export default function Navbar({
@@ -110,43 +104,14 @@ export default function Navbar({
         if (acceptedIds.length === 0) {
           setHasSocialBadge(false);
         } else {
-          const [{ data: readStates }, ...latestResults] = await Promise.all([
-            supabase
-              .from("user_read_states")
-              .select("scope_id, last_read_at")
-              .eq("user_id", uid)
-              .eq("scope_type", "dm")
-              .in("scope_id", acceptedIds),
-            ...acceptedIds.map((fid) =>
-              supabase
-                .from("messages")
-                .select("friendship_id, created_at")
-                .eq("friendship_id", fid)
-                .neq("sender_id", uid)
-                .order("created_at", { ascending: false })
-                .limit(1)
-                .maybeSingle()
-            ),
+          const [readMap, latestByFriendship] = await Promise.all([
+            fetchDmReadStates(supabase, uid, acceptedIds),
+            fetchLatestIncomingDms(supabase, uid, acceptedIds),
           ]);
 
-          const readMap = new Map(
-            (readStates || []).map((r) => [r.scope_id, r.last_read_at])
+          const unread = Array.from(latestByFriendship.values()).some((m) =>
+            isDmUnread(m.friendshipId, m.createdAt, readMap.get(m.friendshipId))
           );
-
-          const unread = latestResults.some(({ data: m }) => {
-            if (!m?.friendship_id) return false;
-            const localLastRead =
-              typeof window !== "undefined"
-                ? localStorage.getItem(`dm_last_read_${m.friendship_id}`)
-                : null;
-            const lastReadMs = getLatestReadMs(
-              readMap.get(m.friendship_id),
-              localLastRead
-            );
-            return (
-              lastReadMs === 0 || new Date(m.created_at).getTime() > lastReadMs
-            );
-          });
 
           setHasSocialBadge(unread);
         }
