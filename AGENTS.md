@@ -12,6 +12,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 - **Always ask for clarification first:** Whenever requirements, scope, UI direction, or user intent are unclear or have multiple reasonable interpretations, ask the user before acting or making assumptions.
 - **Use a Pull Request workflow:** For all future changes, create a descriptive feature/fix branch from `main` (never commit or push batches directly to `main`), reference the relevant GitHub issue numbers in commits and PR descriptions (e.g., `Fixes #...` / `Refs #...`), and open a Pull Request instead of landing directly onto `main`.
+- **Commit rules:** Never commit more than ~500 LOC at once. Break Pull Requests into multiple commits if neccesary. 
 
 ## Swarm Agent Roles (3-Agent Structure)
 
