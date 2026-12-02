@@ -15,6 +15,7 @@ export type Database = {
           display_name: string;
           avatar_url: string | null;
           active_plan_id: "nt-90" | "gospels-psalms" | null;
+          onboarding_completed_at: string | null;
           created_at: string;
         };
         Insert: {
@@ -22,6 +23,7 @@ export type Database = {
           display_name: string;
           avatar_url?: string | null;
           active_plan_id?: "nt-90" | "gospels-psalms" | null;
+          onboarding_completed_at?: string | null;
           created_at?: string;
         };
         Update: {
@@ -29,6 +31,7 @@ export type Database = {
           display_name?: string;
           avatar_url?: string | null;
           active_plan_id?: "nt-90" | "gospels-psalms" | null;
+          onboarding_completed_at?: string | null;
           created_at?: string;
         };
         Relationships: [];
