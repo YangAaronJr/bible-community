@@ -52,6 +52,8 @@ export interface ChatMessageRow {
 }
 
 const MESSAGE_PAGE_SIZE = 50;
+const TOPIC_THREAD_PAGE_SIZE = 50;
+const THREAD_REPLY_HISTORY_LIMIT = 150;
 const MESSAGE_SELECT_COLS =
   "id, circle_id, friendship_id, sender_id, recipient_id, parent_id, prayer_request_id, content, image_url, ocr_text, created_at";
 
@@ -111,23 +113,31 @@ export function formatRelativeAgo(iso: string): string {
   return `${Math.floor(diffHr / 24)}d ago`;
 }
 
+const SCRIPTURE_BOOK_MATCHERS = [...BIBLE_BOOKS]
+  .sort((a, b) => b.name.length - a.name.length)
+  .map((book) => {
+    const escaped = book.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return {
+      book,
+      regex: new RegExp(
+        `\\b(${escaped})\\s+(\\d+)(?::(\\d+(?:[-–]\\d+)?))?`,
+        "i"
+      ),
+    };
+  });
+
 export function parseScriptureRef(
   text: string
 ): { label: string; book: string; chapter: number } | null {
-  const sortedBooks = [...BIBLE_BOOKS].sort(
-    (a, b) => b.name.length - a.name.length
-  );
-  for (const b of sortedBooks) {
-    const escaped = b.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const regex = new RegExp(`\\b(${escaped})\\s+(\\d+)(?::(\\d+(?:[-–]\\d+)?))?`, "i");
+  for (const { book, regex } of SCRIPTURE_BOOK_MATCHERS) {
     const match = text.match(regex);
     if (match) {
       const ch = Number(match[2]);
-      if (ch >= 1 && ch <= b.chapters) {
+      if (ch >= 1 && ch <= book.chapters) {
         const versePart = match[3] ? `:${match[3]}` : "";
         return {
-          label: `${b.name} ${ch}${versePart}`,
-          book: b.name,
+          label: `${book.name} ${ch}${versePart}`,
+          book: book.name,
           chapter: ch,
         };
       }
@@ -201,6 +211,7 @@ export default function ChatThread({
   const [activeThreadRootId, setActiveThreadRootId] = useState<string | null>(
     null
   );
+  const hydratedThreadIdsRef = useRef<Set<string>>(new Set());
   const [showThreadsIndex, setShowThreadsIndex] = useState(false);
   const [prayerReqResponders, setPrayerReqResponders] = useState<
     Map<string, Set<string>>
@@ -356,18 +367,23 @@ export default function ChatThread({
       setMessages(combined);
       setHasOlderMessages(hasMore);
 
-      // Fetch all Topic Thread roots and all thread replies across the full chat
-      // history so threads older than MESSAGE_PAGE_SIZE remain accessible.
-      const [{ data: topicRootRows }, { data: allReplyRows }] =
+      // Fetch bounded recent Topic Thread roots and recent thread replies so
+      // threads older than MESSAGE_PAGE_SIZE remain accessible without scanning
+      // unbounded history. Full replies for any thread are loaded on demand.
+      hydratedThreadIdsRef.current.clear();
+      const [{ data: topicRootRows }, { data: recentReplyRows }] =
         await Promise.all([
           buildFilteredQuery(supabase)
             .is("parent_id", null)
             .like("content", "[Thread]%")
-            .order("created_at", { ascending: false }),
+            .order("created_at", { ascending: false })
+            .limit(TOPIC_THREAD_PAGE_SIZE),
           buildFilteredQuery(supabase)
             .not("parent_id", "is", null)
-            .order("created_at", { ascending: true }),
+            .order("created_at", { ascending: false })
+            .limit(THREAD_REPLY_HISTORY_LIMIT),
         ]);
+      const allReplyRows = (recentReplyRows || []).slice().reverse();
 
       const knownIds = new Set<string>(
         [...combined, ...(topicRootRows || [])].map((m) => m.id)
@@ -430,6 +446,33 @@ export default function ChatThread({
       active = false;
     };
   }, [loadMessages]);
+
+  useEffect(() => {
+    if (!activeThreadRootId) return;
+    if (hydratedThreadIdsRef.current.has(activeThreadRootId)) return;
+
+    let cancelled = false;
+    const supabase = createClient();
+
+    buildFilteredQuery(supabase)
+      .eq("parent_id", activeThreadRootId)
+      .order("created_at", { ascending: true })
+      .then(({ data }) => {
+        if (cancelled || !data) return;
+        hydratedThreadIdsRef.current.add(activeThreadRootId);
+        setPersistedThreadMessages((prev) => {
+          const byId = new Map(prev.map((m) => [m.id, m]));
+          for (const row of data) {
+            byId.set(row.id, row);
+          }
+          return Array.from(byId.values());
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeThreadRootId, buildFilteredQuery]);
 
   async function handleLoadOlderMessages() {
     if (loadingOlder || !hasOlderMessages) return;

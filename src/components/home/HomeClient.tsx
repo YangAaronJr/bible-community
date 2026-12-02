@@ -17,6 +17,7 @@ import {
 import Navbar, { getInitials } from "@/components/ui/Navbar";
 import { OliveBranchMark } from "@/components/ui/MinimalIllustrations";
 import type { InitialSessionProfile } from "@/lib/auth/server-auth";
+import { fetchLatestIncomingDms, isDmUnread } from "@/lib/chat/unread-dms";
 import { createClient } from "@/lib/supabase/client";
 import {
   READING_PLAN_PRESETS,
@@ -273,7 +274,7 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
     (f) => f.status === "pending" && f.addressee_id === user.id
   );
 
-  // 1. Incoming 1-on-1 Friend DMs (per-friendship check, no global cap)
+  // 1. Incoming 1-on-1 Friend DMs (batched query across accepted friendships)
   const unreadDms: Array<{
     friendshipId: string;
     senderId: string;
@@ -281,36 +282,18 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
   }> = [];
 
   if (acceptedFriendships.length > 0) {
-    const latestResults = await Promise.all(
-      acceptedFriendships.map((f) =>
-        supabase
-          .from("messages")
-          .select("friendship_id, sender_id, created_at")
-          .eq("friendship_id", f.id)
-          .neq("sender_id", user.id)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle()
-      )
+    const latestByFriendship = await fetchLatestIncomingDms(
+      supabase,
+      user.id,
+      acceptedFriendships.map((f) => f.id)
     );
 
-    for (const { data: dm } of latestResults) {
-      if (!dm?.friendship_id) continue;
-      const localLastRead =
-        typeof window !== "undefined"
-          ? localStorage.getItem(`dm_last_read_${dm.friendship_id}`)
-          : null;
-      const lastReadMs = getLatestTimestampMs(
-        dmReadMap.get(dm.friendship_id),
-        localLastRead
-      );
-      const isUnread =
-        lastReadMs === 0 || new Date(dm.created_at).getTime() > lastReadMs;
-      if (isUnread) {
+    for (const dm of latestByFriendship.values()) {
+      if (isDmUnread(dm.friendshipId, dm.createdAt, dmReadMap.get(dm.friendshipId))) {
         unreadDms.push({
-          friendshipId: dm.friendship_id,
-          senderId: dm.sender_id,
-          createdAt: dm.created_at,
+          friendshipId: dm.friendshipId,
+          senderId: dm.senderId,
+          createdAt: dm.createdAt,
         });
       }
     }

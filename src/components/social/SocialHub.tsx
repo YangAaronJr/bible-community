@@ -16,6 +16,11 @@ import {
   FellowshipRingsMark,
   OpenBookMark,
 } from "@/components/ui/MinimalIllustrations";
+import {
+  fetchDmReadStates,
+  fetchLatestIncomingDms,
+  isDmUnread,
+} from "@/lib/chat/unread-dms";
 import { createClient } from "@/lib/supabase/client";
 import { generateInviteCode } from "@/lib/circle/invite-code";
 
@@ -164,67 +169,28 @@ export default function SocialHub({
     const acceptedRows = friendRows.filter((f) => f.status === "accepted");
     const acceptedIds = acceptedRows.map((f) => f.id);
 
-    // Check unread 1-on-1 DMs per friendship using user_read_states + localStorage fallback
-    const latestIncomingByFriendship = new Map<string, string>();
-    const dbReadMap = new Map<string, string>();
-    if (acceptedIds.length > 0) {
-      const [{ data: readStates }, ...latestResults] = await Promise.all([
-        supabase
-          .from("user_read_states")
-          .select("scope_id, last_read_at")
-          .eq("user_id", uid)
-          .eq("scope_type", "dm")
-          .in("scope_id", acceptedIds),
-        ...acceptedIds.map((fid) =>
-          supabase
-            .from("messages")
-            .select("friendship_id, created_at")
-            .eq("friendship_id", fid)
-            .neq("sender_id", uid)
-            .order("created_at", { ascending: false })
-            .limit(1)
-            .maybeSingle()
-        ),
-      ]);
-
-      for (const r of readStates || []) {
-        dbReadMap.set(r.scope_id, r.last_read_at);
-      }
-      for (const { data: m } of latestResults) {
-        if (m?.friendship_id) {
-          latestIncomingByFriendship.set(m.friendship_id, m.created_at);
-        }
-      }
-    }
+    // Check unread 1-on-1 DMs in a single batched query using user_read_states + localStorage fallback
+    const [dbReadMap, latestByFriendship] = await Promise.all([
+      fetchDmReadStates(supabase, uid, acceptedIds),
+      fetchLatestIncomingDms(supabase, uid, acceptedIds),
+    ]);
 
     setFriends(
       acceptedRows.map((f) => {
         const peerId =
           f.requester_id === uid ? f.addressee_id : f.requester_id;
         const prof = profileMap.get(peerId);
-        const latestAt = latestIncomingByFriendship.get(f.id);
-        let hasUnreadDm = false;
-        if (latestAt) {
-          const dbLastRead = dbReadMap.get(f.id);
-          const localLastRead =
-            typeof window !== "undefined"
-              ? localStorage.getItem(`dm_last_read_${f.id}`)
-              : null;
-          const dbMs = dbLastRead ? new Date(dbLastRead).getTime() : 0;
-          const localMs = localLastRead ? new Date(localLastRead).getTime() : 0;
-          const lastReadMs = Math.max(
-            Number.isFinite(dbMs) ? dbMs : 0,
-            Number.isFinite(localMs) ? localMs : 0
-          );
-          hasUnreadDm =
-            lastReadMs === 0 || new Date(latestAt).getTime() > lastReadMs;
-        }
+        const latestDm = latestByFriendship.get(f.id);
         return {
           friendshipId: f.id,
           userId: peerId,
           displayName: prof?.display_name || "Fellow Reader",
           avatarUrl: prof?.avatar_url || null,
-          hasUnreadDm,
+          hasUnreadDm: isDmUnread(
+            f.id,
+            latestDm?.createdAt,
+            dbReadMap.get(f.id)
+          ),
         };
       })
     );
