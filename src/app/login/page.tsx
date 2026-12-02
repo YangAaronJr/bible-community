@@ -67,7 +67,7 @@ function LoginContent() {
         }
 
         if (data.session) {
-          router.push("/circle");
+          router.push("/onboarding");
           router.refresh();
           return;
         } else {

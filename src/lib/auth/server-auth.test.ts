@@ -20,7 +20,11 @@ interface MakeSupabaseOptions {
   user?: MockUser | null;
   authError?: { message: string } | null;
   authReject?: Error;
-  profile?: { display_name?: string | null; avatar_url?: string | null } | null;
+  profile?: {
+    display_name?: string | null;
+    avatar_url?: string | null;
+    onboarding_completed_at?: string | null;
+  } | null;
   profileError?: { message: string } | null;
   profileReject?: Error;
 }
@@ -97,6 +101,7 @@ describe("getInitialSessionProfile", () => {
       userId: null,
       displayName: null,
       avatarUrl: null,
+      onboardingCompletedAt: null,
     });
     expect(spies.fromMock).not.toHaveBeenCalled();
   });
@@ -114,6 +119,7 @@ describe("getInitialSessionProfile", () => {
       userId: null,
       displayName: null,
       avatarUrl: null,
+      onboardingCompletedAt: null,
     });
     expect(spies.fromMock).not.toHaveBeenCalled();
   });
@@ -130,6 +136,7 @@ describe("getInitialSessionProfile", () => {
       userId: null,
       displayName: null,
       avatarUrl: null,
+      onboardingCompletedAt: null,
     });
   });
 
@@ -142,10 +149,11 @@ describe("getInitialSessionProfile", () => {
       userId: null,
       displayName: null,
       avatarUrl: null,
+      onboardingCompletedAt: null,
     });
   });
 
-  it("returns authenticated profile display_name and avatar_url when present", async () => {
+  it("returns authenticated profile display_name, avatar_url, and onboardingCompletedAt when present", async () => {
     const { client, spies } = makeSupabaseClient({
       user: {
         id: "user-42",
@@ -155,6 +163,7 @@ describe("getInitialSessionProfile", () => {
       profile: {
         display_name: "  Hannah Grace  ",
         avatar_url: "https://cdn.example.com/hannah.png",
+        onboarding_completed_at: "2026-12-01T12:00:00.000Z",
       },
     });
     createClientMock.mockResolvedValueOnce(client);
@@ -165,9 +174,12 @@ describe("getInitialSessionProfile", () => {
       userId: "user-42",
       displayName: "Hannah Grace",
       avatarUrl: "https://cdn.example.com/hannah.png",
+      onboardingCompletedAt: "2026-12-01T12:00:00.000Z",
     });
     expect(spies.fromMock).toHaveBeenCalledWith("profiles");
-    expect(spies.selectMock).toHaveBeenCalledWith("display_name, avatar_url");
+    expect(spies.selectMock).toHaveBeenCalledWith(
+      "display_name, avatar_url, onboarding_completed_at"
+    );
     expect(spies.eqMock).toHaveBeenCalledWith("id", "user-42");
     expect(spies.maybeSingleMock).toHaveBeenCalledTimes(1);
   });
@@ -187,6 +199,7 @@ describe("getInitialSessionProfile", () => {
       userId: "user-meta",
       displayName: "Peter K.",
       avatarUrl: null,
+      onboardingCompletedAt: null,
     });
 
     const emailFallback = makeSupabaseClient({
@@ -203,6 +216,7 @@ describe("getInitialSessionProfile", () => {
       userId: "user-email",
       displayName: "luke",
       avatarUrl: null,
+      onboardingCompletedAt: null,
     });
 
     const readerFallback = makeSupabaseClient({
@@ -219,6 +233,7 @@ describe("getInitialSessionProfile", () => {
       userId: "user-anon",
       displayName: "Reader",
       avatarUrl: null,
+      onboardingCompletedAt: null,
     });
   });
 
@@ -237,6 +252,7 @@ describe("getInitialSessionProfile", () => {
       userId: "user-resilient",
       displayName: "Martha",
       avatarUrl: null,
+      onboardingCompletedAt: null,
     });
 
     const erroredProfile = makeSupabaseClient({
@@ -253,6 +269,7 @@ describe("getInitialSessionProfile", () => {
       userId: "user-resilient-2",
       displayName: "john",
       avatarUrl: null,
+      onboardingCompletedAt: null,
     });
   });
 });

@@ -1,0 +1,203 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { BellOff, BellRing, Check, Loader2 } from "lucide-react";
+import {
+  arrayBufferToBase64,
+  urlBase64ToUint8Array,
+} from "@/lib/notifications/push-client";
+import { createClient } from "@/lib/supabase/client";
+
+interface StepRemindersProps {
+  userId: string;
+}
+
+export default function StepReminders({ userId }: StepRemindersProps) {
+  const [supported, setSupported] = useState(false);
+  const [permissionState, setPermissionState] = useState<
+    NotificationPermission | "unsupported"
+  >("default");
+  const [enabled, setEnabled] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active || typeof window === "undefined") return;
+      const isSupported =
+        "serviceWorker" in navigator &&
+        "PushManager" in window &&
+        "Notification" in window;
+
+      setSupported(isSupported);
+      if (!isSupported) {
+        setPermissionState("unsupported");
+        return;
+      }
+
+      setPermissionState(Notification.permission);
+      navigator.serviceWorker
+        .getRegistration("/sw.js")
+        .then((reg) => reg?.pushManager.getSubscription())
+        .then((sub) => {
+          if (active && sub) setEnabled(true);
+        })
+        .catch(() => {});
+    });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleEnablePush() {
+    if (!supported || busy) return;
+    setBusy(true);
+    setFeedback(null);
+
+    const supabase = createClient();
+    try {
+      const vapidPublicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+      if (!vapidPublicKey) {
+        throw new Error(
+          "Push notifications are not configured in this environment yet."
+        );
+      }
+
+      const permission = await Notification.requestPermission();
+      setPermissionState(permission);
+      if (permission !== "granted") {
+        throw new Error(
+          "Notification permission was denied. You can enable it later in browser settings."
+        );
+      }
+
+      const registration = await navigator.serviceWorker.register("/sw.js");
+      await navigator.serviceWorker.ready;
+
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+        });
+      }
+
+      const p256dh = arrayBufferToBase64(subscription.getKey("p256dh"));
+      const auth = arrayBufferToBase64(subscription.getKey("auth"));
+      if (!p256dh || !auth) {
+        throw new Error("Browser returned an incomplete push subscription.");
+      }
+
+      const { error } = await supabase.from("push_subscriptions").upsert(
+        {
+          user_id: userId,
+          endpoint: subscription.endpoint,
+          p256dh,
+          auth,
+        },
+        { onConflict: "endpoint" }
+      );
+      if (error) throw error;
+
+      setEnabled(true);
+      setFeedback({
+        type: "success",
+        text: "Reading reminders enabled for this device.",
+      });
+    } catch (err: unknown) {
+      setFeedback({
+        type: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : "Could not enable push notifications.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="space-y-1">
+        <h2 className="text-xl font-serif font-semibold text-[#1F2937]">
+          Stay encouraged
+        </h2>
+        <p className="text-sm text-[#6B7280]">
+          Get gentle reminders for your daily reading and Circle check-ins.
+        </p>
+      </div>
+
+      <div className="p-5 rounded-xl bg-[#F4F1EA] border border-[#E6E1D6] space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[#EBF1EE] text-[#4A6B5D] flex items-center justify-center shrink-0">
+            {supported ? (
+              <BellRing className="w-5 h-5" />
+            ) : (
+              <BellOff className="w-5 h-5" />
+            )}
+          </div>
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-[#1F2937]">
+              Push Notifications
+            </p>
+            <p className="text-xs text-[#6B7280] leading-relaxed">
+              {!supported
+                ? "This browser does not support Web Push notifications. You can still read and join Circles normally."
+                : permissionState === "denied"
+                ? "Notifications are currently blocked in your browser settings. You can enable them anytime from Settings."
+                : "Receive a nudge when friends ring you or share prayer requests."}
+            </p>
+          </div>
+        </div>
+
+        {supported && (
+          <button
+            type="button"
+            onClick={handleEnablePush}
+            disabled={busy || enabled || permissionState === "denied"}
+            className={`w-full py-2.5 px-4 rounded-xl text-sm font-medium transition-colors inline-flex items-center justify-center gap-2 ${
+              enabled
+                ? "bg-[#EBF1EE] text-[#4A6B5D] border border-[#CFE0D6]"
+                : "bg-[#4A6B5D] hover:bg-[#3D5A4E] text-white disabled:opacity-50"
+            }`}
+          >
+            {busy ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Enabling...
+              </>
+            ) : enabled ? (
+              <>
+                <Check className="w-4 h-4" />
+                Reminders Enabled
+              </>
+            ) : (
+              <>
+                <BellRing className="w-4 h-4" />
+                Enable Push Notifications
+              </>
+            )}
+          </button>
+        )}
+
+        {feedback && (
+          <p
+            className={`text-xs rounded-lg px-3 py-2 ${
+              feedback.type === "success"
+                ? "bg-[#EBF1EE] text-[#4A6B5D] border border-[#CFE0D6]"
+                : "bg-red-50 text-red-700 border border-red-200"
+            }`}
+          >
+            {feedback.text}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
