@@ -20,6 +20,7 @@ interface WaystoneTrailProps {
   notesByBookChapter: Map<string, PrivateVerseNote[]>;
   todayChapterKeys: Set<string>;
   plannedChapterKeys: Set<string>;
+  stickyHeader?: React.ReactNode;
 }
 
 type TrailNodeState = "today" | "complete" | "active" | "planned" | "untouched";
@@ -99,12 +100,6 @@ const STEP_Y = 88;
 const TOP_PAD = 32;
 const BOTTOM_PAD = 36;
 
-function getTouchDistance(touches: React.TouchList): number {
-  const dx = touches[0].clientX - touches[1].clientX;
-  const dy = touches[0].clientY - touches[1].clientY;
-  return Math.hypot(dx, dy);
-}
-
 function getNodeCoords(index: number): { x: number; y: number } {
   const x = index % 2 === 0 ? CENTER_X - CURVE_OFFSET : CENTER_X + CURVE_OFFSET;
   const y = TOP_PAD + index * STEP_Y;
@@ -140,7 +135,8 @@ function SCurveTrail({
           const d = `M ${from.x} ${from.y} C ${from.x} ${midY1}, ${to.x} ${midY2}, ${to.x} ${to.y}`;
 
           const next = points[idx + 1];
-          const connector = getConnectorStyle(point.state, next.state, "5 7");
+          // Trail climbs upward (earlier canon at bottom -> later canon at top)
+          const connector = getConnectorStyle(next.state, point.state, "5 7");
 
           return (
             <path
@@ -227,11 +223,10 @@ export default function WaystoneTrail({
   notesByBookChapter,
   todayChapterKeys,
   plannedChapterKeys,
+  stickyHeader,
 }: WaystoneTrailProps) {
   const router = useRouter();
   const trailRef = useRef<HTMLDivElement | null>(null);
-  const pinchStartDistRef = useRef<number | null>(null);
-  const lastZoomAtRef = useRef<number>(0);
 
   const todayBooks = new Set<string>();
   for (const key of todayChapterKeys) {
@@ -271,40 +266,20 @@ export default function WaystoneTrail({
 
   const zoomLevel = activeBook ? 3 : activeMovement ? 2 : 1;
 
-  const scrollToTopSmooth = useCallback(() => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }, []);
-
-  const findNodeNearPoint = useCallback(
-    (clientX?: number, clientY?: number): string | null => {
-      const container = trailRef.current;
-      if (!container) return null;
-      const nodes = container.querySelectorAll<HTMLElement>("[data-waystone-id]");
-      if (nodes.length === 0) return null;
-
-      const targetX = clientX ?? window.innerWidth / 2;
-      const targetY = clientY ?? window.innerHeight / 2;
-      let bestId: string | null = null;
-      let bestDist = Number.POSITIVE_INFINITY;
-
-      nodes.forEach((node) => {
-        const rect = node.getBoundingClientRect();
-        const nodeX = rect.left + rect.width / 2;
-        const nodeY = rect.top + rect.height / 2;
-        const dist = Math.hypot(nodeX - targetX, nodeY - targetY);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestId = node.dataset.waystoneId ?? null;
-        }
+  // Trail climbs upward from bottom (Pentateuch / first book / ch. 1) to top,
+  // so start scrolled to the bottom on initial load and after each level change.
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      window.scrollTo({
+        top: document.documentElement.scrollHeight,
+        behavior: "instant",
       });
-
-      return bestId;
-    },
-    []
-  );
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [zoomLevel, selectedMovementId, selectedBookName]);
 
   const computeOrigin = useCallback(
-    (nodeId?: string | null, clientX?: number, clientY?: number): string => {
+    (nodeId?: string | null): string => {
       const container = trailRef.current;
       if (!container) return "50% 35%";
       const containerRect = container.getBoundingClientRect();
@@ -319,12 +294,6 @@ export default function WaystoneTrail({
           const oy = rect.top + rect.height / 2 - containerRect.top;
           return `${Math.round(ox)}px ${Math.round(oy)}px`;
         }
-      }
-
-      if (clientX !== undefined && clientY !== undefined) {
-        const ox = clientX - containerRect.left;
-        const oy = clientY - containerRect.top;
-        return `${Math.round(ox)}px ${Math.round(oy)}px`;
       }
 
       return "50% 35%";
@@ -343,7 +312,6 @@ export default function WaystoneTrail({
 
       animTimerRef.current = setTimeout(() => {
         applyChange();
-        scrollToTopSmooth();
         setAnimState(direction === "in" ? "enter-in" : "enter-out");
 
         requestAnimationFrame(() => {
@@ -353,7 +321,7 @@ export default function WaystoneTrail({
         });
       }, 170);
     },
-    [scrollToTopSmooth]
+    []
   );
 
   useEffect(() => {
@@ -362,12 +330,9 @@ export default function WaystoneTrail({
     };
   }, []);
 
-  const handleZoomIn = useCallback(
-    (targetId?: string | null, clientX?: number, clientY?: number) => {
-      const id = targetId ?? findNodeNearPoint(clientX, clientY);
-      if (!id) return;
-
-      const origin = computeOrigin(id, clientX, clientY);
+  const handleSelectNode = useCallback(
+    (id: string) => {
+      const origin = computeOrigin(id);
 
       if (zoomLevel === 1) {
         if (CANONICAL_MOVEMENTS.some((m) => m.id === id)) {
@@ -384,92 +349,13 @@ export default function WaystoneTrail({
         }
       }
     },
-    [
-      activeMovement,
-      computeOrigin,
-      findNodeNearPoint,
-      runZoomTransition,
-      zoomLevel,
-    ]
+    [activeMovement, computeOrigin, runZoomTransition, zoomLevel]
   );
 
-  const handleZoomOut = useCallback(
-    (clientX?: number, clientY?: number) => {
-      const origin = computeOrigin(null, clientX, clientY);
-
-      if (zoomLevel === 3) {
-        runZoomTransition("out", origin, () => {
-          setSelectedBookName(null);
-        });
-      } else if (zoomLevel === 2) {
-        runZoomTransition("out", origin, () => {
-          setSelectedMovementId(null);
-          setSelectedBookName(null);
-        });
-      }
-    },
-    [computeOrigin, runZoomTransition, zoomLevel]
-  );
-
-  // Ctrl/Cmd + wheel zoom on desktop toward cursor (normal vertical scroll untouched)
-  useEffect(() => {
-    const el = trailRef.current;
-    if (!el) return;
-
-    const onWheel = (e: WheelEvent) => {
-      if (!e.ctrlKey && !e.metaKey) return;
-      e.preventDefault();
-
-      const now = Date.now();
-      if (now - lastZoomAtRef.current < 420) return;
-
-      if (e.deltaY < -4) {
-        lastZoomAtRef.current = now;
-        handleZoomIn(null, e.clientX, e.clientY);
-      } else if (e.deltaY > 4) {
-        lastZoomAtRef.current = now;
-        handleZoomOut(e.clientX, e.clientY);
-      }
-    };
-
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [handleZoomIn, handleZoomOut]);
-
-  const onTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length === 2) {
-      pinchStartDistRef.current = getTouchDistance(e.touches);
-    }
-  };
-
-  const onTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length !== 2 || pinchStartDistRef.current === null) return;
-
-    const now = Date.now();
-    if (now - lastZoomAtRef.current < 440) return;
-
-    const currentDist = getTouchDistance(e.touches);
-    const delta = currentDist - pinchStartDistRef.current;
-
-    if (Math.abs(delta) >= 36) {
-      const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
-      const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-      lastZoomAtRef.current = now;
-      pinchStartDistRef.current = null;
-      if (delta > 0) {
-        handleZoomIn(null, midX, midY);
-      } else {
-        handleZoomOut(midX, midY);
-      }
-    }
-  };
-
-  const onTouchEnd = () => {
-    pinchStartDistRef.current = null;
-  };
-
-  // Build Level 1 movement points
-  const movementPoints: TrailPoint[] = CANONICAL_MOVEMENTS.map((movement) => {
+  // Build Level 1 movement points (flipped: Revelation at top, Pentateuch at bottom)
+  const movementPoints: TrailPoint[] = [...CANONICAL_MOVEMENTS]
+    .reverse()
+    .map((movement) => {
     const stats = getMovementProgress(movement, completedByBook);
     const isToday = movement.books.some((b) => todayBooks.has(b.name));
     const isComplete =
@@ -516,9 +402,9 @@ export default function WaystoneTrail({
     };
   });
 
-  // Build Level 2 book points
+  // Build Level 2 book points (flipped: later books at top, earlier books at bottom)
   const bookPoints: TrailPoint[] = activeMovement
-    ? activeMovement.books.map((book) => {
+    ? [...activeMovement.books].reverse().map((book) => {
         const readSet = completedByBook.get(book.name);
         const readCount = readSet?.size ?? 0;
         const isToday = todayBooks.has(book.name);
@@ -557,18 +443,14 @@ export default function WaystoneTrail({
     : [];
 
   return (
-    <div
-      ref={trailRef}
-      onTouchStart={onTouchStart}
-      onTouchMove={onTouchMove}
-      onTouchEnd={onTouchEnd}
-      className="select-none"
-    >
-      {/* Centered Breadcrumb Pills */}
-      <nav
-        aria-label="Waystone trail depth"
-        className="flex items-center justify-center gap-1.5 flex-wrap mb-4"
-      >
+    <div ref={trailRef} className="select-none">
+      {/* Persistent Sticky Header + Breadcrumb Pills */}
+      <div className="sticky top-0 z-30 -mx-5 px-5 bg-[#FAF9F6]/90 dark:bg-[#141413]/90 backdrop-blur-md border-b border-[#E6E1D6]/70 dark:border-[#2E2E2B]/70 mb-4">
+        {stickyHeader}
+        <nav
+          aria-label="Waystone trail depth"
+          className="flex items-center justify-center gap-1.5 flex-wrap pb-3"
+        >
         <button
           type="button"
           onClick={() => {
@@ -620,7 +502,8 @@ export default function WaystoneTrail({
             </span>
           </>
         )}
-      </nav>
+        </nav>
+      </div>
 
       {/* Animated Zoom Container */}
       <div
@@ -641,7 +524,7 @@ export default function WaystoneTrail({
         {zoomLevel === 1 && (
           <SCurveTrail
             points={movementPoints}
-            onSelect={(id) => handleZoomIn(id)}
+            onSelect={handleSelectNode}
           />
         )}
 
@@ -649,15 +532,17 @@ export default function WaystoneTrail({
         {zoomLevel === 2 && (
           <SCurveTrail
             points={bookPoints}
-            onSelect={(id) => handleZoomIn(id)}
+            onSelect={handleSelectNode}
           />
         )}
 
-      {/* LEVEL 3: Chapters & Private Notes */}
+      {/* LEVEL 3: Chapters & Private Notes (flipped: last chapter at top, ch. 1 at bottom) */}
       {zoomLevel === 3 && activeBook && (
         <ol className="mx-auto max-w-[340px] pt-2 space-y-0">
-          {Array.from({ length: activeBook.chapters }, (_, i) => i + 1).map(
-            (chapter, idx) => {
+          {Array.from(
+            { length: activeBook.chapters },
+            (_, i) => activeBook.chapters - i
+          ).map((chapter, idx) => {
               const getChapterState = (ch: number): TrailNodeState => {
                 const key = chapterKey(activeBook.name, ch);
                 if (todayChapterKeys.has(key)) return "today";
@@ -676,11 +561,11 @@ export default function WaystoneTrail({
                 activeBook.name
               )}&chapter=${chapter}`;
               const isEven = idx % 2 === 0;
-              const isLast = chapter === activeBook.chapters;
+              const isLast = chapter === 1;
               const connector = !isLast
                 ? getConnectorStyle(
+                    getChapterState(chapter - 1),
                     chapterState,
-                    getChapterState(chapter + 1),
                     "4 6"
                   )
                 : null;

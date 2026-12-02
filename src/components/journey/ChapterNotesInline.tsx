@@ -1,8 +1,15 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { BookOpenText, X } from "lucide-react";
+import { BookOpenText, ChevronDown, Loader2, X } from "lucide-react";
+import {
+  DEFAULT_TRANSLATION,
+  TRANSLATION_STORAGE_KEY,
+  fetchChapter,
+  isValidTranslation,
+  type BibleChapterResponse,
+} from "@/lib/bible/bible-api";
 
 export interface PrivateVerseNote {
   id: string;
@@ -82,6 +89,15 @@ export function ChapterNotesModal({
   notes: PrivateVerseNote[];
   onClose: () => void;
 }) {
+  const [expandedNoteIds, setExpandedNoteIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [chapterData, setChapterData] = useState<BibleChapterResponse | null>(
+    null
+  );
+  const [verseError, setVerseError] = useState<string | null>(null);
+  const verseLoading = !chapterData && !verseError;
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -89,6 +105,46 @@ export function ChapterNotesModal({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose]);
+
+  useEffect(() => {
+    if (notes.length === 0) return;
+    let cancelled = false;
+
+    const saved =
+      typeof window !== "undefined"
+        ? localStorage.getItem(TRANSLATION_STORAGE_KEY)
+        : null;
+    const translation = isValidTranslation(saved) ? saved : DEFAULT_TRANSLATION;
+
+    fetchChapter(bookName, chapter, translation)
+      .then((data) => {
+        if (!cancelled) {
+          setChapterData(data);
+          setVerseError(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setVerseError("Could not load verse text.");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [bookName, chapter, notes.length]);
+
+  const toggleNoteVerse = (noteId: string) => {
+    setExpandedNoteIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(noteId)) {
+        next.delete(noteId);
+      } else {
+        next.add(noteId);
+      }
+      return next;
+    });
+  };
 
   if (notes.length === 0) return null;
 
@@ -130,22 +186,75 @@ export function ChapterNotesModal({
         <div className="max-h-[60vh] overflow-y-auto px-5 py-4 space-y-3">
           {notes.map((note) => {
             const dateLabel = formatNoteDate(note.created_at);
+            const isExpanded = expandedNoteIds.has(note.id);
+            const attachedVerses = chapterData
+              ? chapterData.verses.filter(
+                  (v) => v.verse >= note.verse_start && v.verse <= note.verse_end
+                )
+              : [];
+
             return (
               <article
                 key={note.id}
                 className="rounded-xl bg-white dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2E2E2B] px-3.5 py-3"
               >
                 <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <span className="inline-flex items-center gap-1 text-xs font-medium text-[#4A6B5D] dark:text-[#7C9A82]">
+                  <button
+                    type="button"
+                    onClick={() => toggleNoteVerse(note.id)}
+                    aria-expanded={isExpanded}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#4A6B5D] dark:text-[#7C9A82] hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-[#4A6B5D]/40 rounded"
+                  >
                     <BookOpenText className="w-3.5 h-3.5 shrink-0" />
-                    {formatVerseRef(note)}
-                  </span>
+                    <span>{formatVerseRef(note)}</span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                        isExpanded ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
                   {dateLabel && (
                     <span className="text-[11px] text-[#6B7280] dark:text-[#A3A19A]">
                       {dateLabel}
                     </span>
                   )}
                 </div>
+
+                {isExpanded && (
+                  <div className="mb-2.5 rounded-lg bg-[#FAF9F6] dark:bg-[#1E1E1C] border border-[#E6E1D6] dark:border-[#2E2E2B] px-3 py-2 text-xs leading-relaxed text-[#374151] dark:text-[#D1CFC7]">
+                    {verseLoading ? (
+                      <span className="inline-flex items-center gap-1.5 text-[#6B7280] dark:text-[#A3A19A]">
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        Loading verse...
+                      </span>
+                    ) : verseError ? (
+                      <span className="text-[#6B7280] dark:text-[#A3A19A]">
+                        {verseError}
+                      </span>
+                    ) : attachedVerses.length > 0 ? (
+                      <div className="space-y-1">
+                        {attachedVerses.map((v) => (
+                          <p key={v.verse} className="font-serif text-[13px]">
+                            <span className="font-sans text-[10px] font-semibold text-[#4A6B5D] dark:text-[#7C9A82] mr-1 align-top">
+                              {v.verse}
+                            </span>
+                            {v.text}
+                          </p>
+                        ))}
+                        {chapterData?.translation_id && (
+                          <p className="text-[10px] text-[#6B7280] dark:text-[#A3A19A] text-right pt-0.5">
+                            {chapterData.translation_id}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-[#6B7280] dark:text-[#A3A19A]">
+                        Verse text unavailable.
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 <p className="text-sm leading-relaxed text-[#1F2937] dark:text-[#F3F2EE] whitespace-pre-line break-words">
                   {note.content}
                 </p>
