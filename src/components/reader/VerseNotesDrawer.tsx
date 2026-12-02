@@ -12,6 +12,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { triggerEventPush } from "@/lib/notifications/push-client";
 import { createClient } from "@/lib/supabase/client";
 
 export type ReflectionVisibility = "private" | "friends" | "circles";
@@ -168,6 +169,13 @@ export default function VerseNotesDrawer({
             })
           )
         );
+        for (const cid of targetIds) {
+          triggerEventPush({
+            eventType: "circle_message",
+            circleId: cid,
+            preview: chatBody,
+          });
+        }
       }
 
       const destLabel =

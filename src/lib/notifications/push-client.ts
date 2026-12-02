@@ -33,3 +33,18 @@ export function triggerRingPush(params: {
     // Web Push delivery is best-effort and should never block UI Ring feedback
   });
 }
+
+export function triggerEventPush(params: {
+  eventType: "dm" | "circle_message" | "circle_reply" | "prayer_request";
+  circleId?: string | null;
+  friendshipId?: string | null;
+  preview?: string;
+}) {
+  fetch("/api/notifications/push", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  }).catch(() => {
+    // Web Push delivery is best-effort and should never block messaging UX
+  });
+}

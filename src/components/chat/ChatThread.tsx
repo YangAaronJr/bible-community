@@ -22,6 +22,7 @@ import { BIBLE_BOOKS } from "@/lib/plans/reading-plans";
 import { fetchChapter } from "@/lib/bible/bible-api";
 import { extractStorageObjectPath } from "@/lib/storage/paths";
 import { usePinchFontSize } from "@/lib/hooks/usePinchFontSize";
+import { triggerEventPush } from "@/lib/notifications/push-client";
 import { createClient } from "@/lib/supabase/client";
 import type { Database } from "@/lib/types/database";
 import ThreadDrawer from "@/components/chat/ThreadDrawer";
@@ -791,6 +792,20 @@ export default function ChatThread({
         scrollToBottom();
         if (createdTopic) {
           setActiveThreadRootId(inserted.id);
+        }
+        if (mode === "dm") {
+          triggerEventPush({
+            eventType: "dm",
+            friendshipId: threadId,
+            preview: finalContent,
+          });
+        } else if (mode === "circle") {
+          triggerEventPush({
+            eventType:
+              composeMode === "prayer" ? "prayer_request" : "circle_message",
+            circleId: threadId,
+            preview: finalContent,
+          });
         }
       }
 
