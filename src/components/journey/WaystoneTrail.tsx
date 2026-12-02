@@ -20,6 +20,7 @@ interface WaystoneTrailProps {
   notesByBookChapter: Map<string, PrivateVerseNote[]>;
   todayChapterKeys: Set<string>;
   plannedChapterKeys: Set<string>;
+  stickyHeader?: React.ReactNode;
 }
 
 type TrailNodeState = "today" | "complete" | "active" | "planned" | "untouched";
@@ -222,6 +223,7 @@ export default function WaystoneTrail({
   notesByBookChapter,
   todayChapterKeys,
   plannedChapterKeys,
+  stickyHeader,
 }: WaystoneTrailProps) {
   const router = useRouter();
   const trailRef = useRef<HTMLDivElement | null>(null);
@@ -442,11 +444,13 @@ export default function WaystoneTrail({
 
   return (
     <div ref={trailRef} className="select-none">
-      {/* Centered Breadcrumb Pills */}
-      <nav
-        aria-label="Waystone trail depth"
-        className="flex items-center justify-center gap-1.5 flex-wrap mb-4"
-      >
+      {/* Persistent Sticky Header + Breadcrumb Pills */}
+      <div className="sticky top-0 z-30 -mx-5 px-5 bg-[#FAF9F6]/90 dark:bg-[#141413]/90 backdrop-blur-md border-b border-[#E6E1D6]/70 dark:border-[#2E2E2B]/70 mb-4">
+        {stickyHeader}
+        <nav
+          aria-label="Waystone trail depth"
+          className="flex items-center justify-center gap-1.5 flex-wrap pb-3"
+        >
         <button
           type="button"
           onClick={() => {
@@ -498,7 +502,8 @@ export default function WaystoneTrail({
             </span>
           </>
         )}
-      </nav>
+        </nav>
+      </div>
 
       {/* Animated Zoom Container */}
       <div

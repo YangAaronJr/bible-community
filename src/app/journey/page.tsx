@@ -207,37 +207,43 @@ export default function JourneyPage() {
     return keys;
   }, [activeSchedule, selectedPresetId]);
 
+  const headerContent = (
+    <div className="pt-4 pb-3 space-y-2">
+      <QuietPageHeader />
+
+      <div className="text-center space-y-0.5">
+        <h1 className="font-serif text-3xl font-medium tracking-tight text-[#1F2937] dark:text-[#F3F2EE]">
+          Journey
+        </h1>
+        <p className="text-xs text-[#6B7280] dark:text-[#A3A19A]">
+          Hebrews 12:1–2 · Pressing on
+        </p>
+      </div>
+    </div>
+  );
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9F6] dark:bg-[#141413] text-[#1F2937] dark:text-[#F3F2EE] pb-24">
       <Navbar variant="inner" />
 
-      <div className="sticky top-0 z-30 bg-[#FAF9F6]/90 dark:bg-[#141413]/90 backdrop-blur-md border-b border-[#E6E1D6]/70 dark:border-[#2E2E2B]/70">
-        <div className="max-w-xl w-full mx-auto px-5 pt-4 pb-3 space-y-2">
-          <QuietPageHeader />
-
-          <div className="text-center space-y-0.5">
-            <h1 className="font-serif text-3xl font-medium tracking-tight text-[#1F2937] dark:text-[#F3F2EE]">
-              Journey
-            </h1>
-            <p className="text-xs text-[#6B7280] dark:text-[#A3A19A]">
-              Hebrews 12:1–2 · Pressing on
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <main className="flex-1 max-w-xl w-full mx-auto px-5 pt-5 pb-6 space-y-5">
+      <main className="flex-1 max-w-xl w-full mx-auto px-5 pb-6 space-y-5">
         {loading ? (
-          <div className="p-8 bg-white dark:bg-[#1E1E1C] border border-[#E6E1D6] dark:border-[#2E2E2B] rounded-2xl flex items-center justify-center text-xs text-[#6B7280] dark:text-[#A3A19A]">
-            <Loader2 className="w-4 h-4 animate-spin mr-2" />
-            Loading trail...
-          </div>
+          <>
+            <div className="sticky top-0 z-30 -mx-5 px-5 bg-[#FAF9F6]/90 dark:bg-[#141413]/90 backdrop-blur-md border-b border-[#E6E1D6]/70 dark:border-[#2E2E2B]/70">
+              {headerContent}
+            </div>
+            <div className="p-8 bg-white dark:bg-[#1E1E1C] border border-[#E6E1D6] dark:border-[#2E2E2B] rounded-2xl flex items-center justify-center text-xs text-[#6B7280] dark:text-[#A3A19A]">
+              <Loader2 className="w-4 h-4 animate-spin mr-2" />
+              Loading trail...
+            </div>
+          </>
         ) : (
           <WaystoneTrail
             completedByBook={completedByBook}
             notesByBookChapter={notesByBookChapter}
             todayChapterKeys={todayChapterKeys}
             plannedChapterKeys={plannedChapterKeys}
+            stickyHeader={headerContent}
           />
         )}
       </main>
