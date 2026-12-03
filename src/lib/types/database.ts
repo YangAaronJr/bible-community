@@ -316,6 +316,7 @@ export type Database = {
           user_id: string;
           content: string;
           is_answered: boolean;
+          expires_at: string | null;
           created_at: string;
         };
         Insert: {
@@ -324,6 +325,7 @@ export type Database = {
           user_id: string;
           content: string;
           is_answered?: boolean;
+          expires_at?: string | null;
           created_at?: string;
         };
         Update: {
@@ -332,6 +334,34 @@ export type Database = {
           user_id?: string;
           content?: string;
           is_answered?: boolean;
+          expires_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      prayer_updates: {
+        Row: {
+          id: string;
+          prayer_id: string;
+          user_id: string;
+          kind: "update" | "answered";
+          content: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          prayer_id: string;
+          user_id: string;
+          kind?: "update" | "answered";
+          content: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          prayer_id?: string;
+          user_id?: string;
+          kind?: "update" | "answered";
+          content?: string;
           created_at?: string;
         };
         Relationships: [];
@@ -431,24 +461,30 @@ export type Database = {
           id: string;
           circle_id: string;
           actor_id: string;
-          plan_id: string;
-          plan_title: string;
+          plan_id: string | null;
+          plan_title: string | null;
+          previous_plan_id: string | null;
+          previous_plan_title: string | null;
           created_at: string;
         };
         Insert: {
           id?: string;
           circle_id: string;
           actor_id: string;
-          plan_id: string;
-          plan_title: string;
+          plan_id?: string | null;
+          plan_title?: string | null;
+          previous_plan_id?: string | null;
+          previous_plan_title?: string | null;
           created_at?: string;
         };
         Update: {
           id?: string;
           circle_id?: string;
           actor_id?: string;
-          plan_id?: string;
-          plan_title?: string;
+          plan_id?: string | null;
+          plan_title?: string | null;
+          previous_plan_id?: string | null;
+          previous_plan_title?: string | null;
           created_at?: string;
         };
         Relationships: [];
@@ -515,7 +551,7 @@ export type Database = {
           id: string;
           user_id: string;
           actor_id: string | null;
-          kind: "prayer_tap" | "thread_reply" | "mention" | "verse_note";
+          kind: "prayer_tap" | "thread_reply" | "mention" | "verse_note" | "prayer_update";
           circle_id: string | null;
           friendship_id: string | null;
           source_id: string | null;
@@ -530,7 +566,7 @@ export type Database = {
           id?: string;
           user_id: string;
           actor_id?: string | null;
-          kind: "prayer_tap" | "thread_reply" | "mention" | "verse_note";
+          kind: "prayer_tap" | "thread_reply" | "mention" | "verse_note" | "prayer_update";
           circle_id?: string | null;
           friendship_id?: string | null;
           source_id?: string | null;
@@ -545,7 +581,7 @@ export type Database = {
           id?: string;
           user_id?: string;
           actor_id?: string | null;
-          kind?: "prayer_tap" | "thread_reply" | "mention" | "verse_note";
+          kind?: "prayer_tap" | "thread_reply" | "mention" | "verse_note" | "prayer_update";
           circle_id?: string | null;
           friendship_id?: string | null;
           source_id?: string | null;
