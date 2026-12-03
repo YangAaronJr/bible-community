@@ -10,6 +10,7 @@ import {
   Heart,
   Loader2,
   MessageSquare,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   X,
@@ -19,6 +20,10 @@ import { OliveBranchMark } from "@/components/ui/MinimalIllustrations";
 import type { InitialSessionProfile } from "@/lib/auth/server-auth";
 import { fetchLatestIncomingDms, isDmUnread } from "@/lib/chat/unread-dms";
 import { createClient } from "@/lib/supabase/client";
+import {
+  canRestorePreviousPlan,
+  formatPlanUpdateSummary,
+} from "@/lib/plans/circle-plan-updates";
 import {
   READING_PLAN_PRESETS,
   chapterKey,
@@ -76,8 +81,11 @@ interface CirclePlanUpdate {
   circleId: string;
   circleName: string;
   avatarUrl: string | null;
-  planId: string;
-  planTitle: string;
+  actorName: string | null;
+  planId: string | null;
+  planTitle: string | null;
+  previousPlanId: string | null;
+  previousPlanTitle: string | null;
   createdAt: string;
 }
 
@@ -85,7 +93,12 @@ interface GranularNotificationUpdate {
   kind: "notification";
   id: string;
   notificationId: string;
-  notificationKind: "prayer_tap" | "thread_reply" | "mention" | "verse_note";
+  notificationKind:
+    | "prayer_tap"
+    | "thread_reply"
+    | "mention"
+    | "verse_note"
+    | "prayer_update";
   actorName: string;
   avatarUrl: string | null;
   title: string;
@@ -407,7 +420,9 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
         .limit(20),
       supabase
         .from("circle_plan_updates")
-        .select("id, circle_id, actor_id, plan_id, plan_title, created_at")
+        .select(
+          "id, circle_id, actor_id, plan_id, plan_title, previous_plan_id, previous_plan_title, created_at"
+        )
         .in("circle_id", circleIds)
         .neq("actor_id", user.id)
         .gte("created_at", since7d)
@@ -453,6 +468,20 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
       }
     }
 
+    const planActorIds = Array.from(
+      new Set((recentPlanUpdates || []).map((pu) => pu.actor_id).filter(Boolean))
+    );
+    const { data: planActorProfs } =
+      planActorIds.length > 0
+        ? await supabase
+            .from("profiles")
+            .select("id, display_name")
+            .in("id", planActorIds)
+        : { data: [] };
+    const planActorMap = new Map(
+      (planActorProfs || []).map((p) => [p.id, p.display_name])
+    );
+
     const circleById = new Map((circleRows || []).map((c) => [c.id, c]));
     const seenPlanUpdateCircle = new Set<string>();
     for (const pu of recentPlanUpdates || []) {
@@ -471,8 +500,11 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
         circleId: pu.circle_id,
         circleName: c.name,
         avatarUrl: c.avatar_url,
+        actorName: planActorMap.get(pu.actor_id) ?? null,
         planId: pu.plan_id,
         planTitle: pu.plan_title,
+        previousPlanId: pu.previous_plan_id ?? null,
+        previousPlanTitle: pu.previous_plan_title ?? null,
         createdAt: pu.created_at,
       });
     }
@@ -814,7 +846,7 @@ export default function HomeClient({
   }
 
   function handleJoinCirclePlanUpdate(u: CirclePlanUpdate) {
-    const parsed = parseSharedPlan(u.planId);
+    const parsed = u.planId ? parseSharedPlan(u.planId) : null;
     if (parsed) {
       setActiveCirclePlan(
         parsed.kind === "preset"
@@ -843,6 +875,62 @@ export default function HomeClient({
       );
       if (typeof window !== "undefined") {
         localStorage.setItem("active_circle_id", u.circleId);
+      }
+    }
+    handleDismissPlanUpdate(u.id);
+  }
+
+  async function handleRestoreCirclePlanUpdate(u: CirclePlanUpdate) {
+    if (!canRestorePreviousPlan(u)) return;
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("circles")
+      .update({ shared_plan_id: u.previousPlanId })
+      .eq("id", u.circleId);
+
+    if (error) return;
+
+    if (userId) {
+      await supabase.from("circle_plan_updates").insert({
+        circle_id: u.circleId,
+        actor_id: userId,
+        plan_id: u.previousPlanId,
+        plan_title: u.previousPlanTitle,
+        previous_plan_id: u.planId,
+        previous_plan_title: u.planTitle,
+      });
+    }
+
+    if (activeCirclePlan?.circleId === u.circleId) {
+      const parsed = u.previousPlanId ? parseSharedPlan(u.previousPlanId) : null;
+      if (!parsed) {
+        setActiveCirclePlan(null);
+      } else {
+        setActiveCirclePlan(
+          parsed.kind === "preset"
+            ? {
+                id: `circle-${u.circleId}`,
+                title: parsed.preset.title,
+                presetId: parsed.preset.id,
+                books: [],
+                chaptersPerDay: parsed.preset.dailyTargetCount,
+                restDays: [],
+                source: "circle",
+                circleId: u.circleId,
+                circleName: u.circleName,
+              }
+            : {
+                id: `circle-${u.circleId}`,
+                title: parsed.custom.title,
+                presetId: null,
+                books: parsed.custom.books,
+                chaptersPerDay: parsed.custom.chaptersPerDay,
+                restDays: parsed.custom.restDays,
+                source: "circle",
+                circleId: u.circleId,
+                circleName: u.circleName,
+              }
+        );
       }
     }
     handleDismissPlanUpdate(u.id);
@@ -1274,50 +1362,72 @@ export default function HomeClient({
                     <ArrowRight className="w-3.5 h-3.5 text-[#6B7280] shrink-0" />
                   </Link>
                 ) : u.kind === "circle-plan-update" ? (
-                  <div
-                    key={u.id}
-                    className="w-full bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-3 flex items-center justify-between gap-3 shadow-2xs"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-full overflow-hidden bg-[#DDE6E1] text-[#4A6B5D] flex items-center justify-center font-editorial text-sm font-semibold shrink-0">
-                        {u.avatarUrl ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            src={u.avatarUrl}
-                            alt={u.circleName}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          getInitials(u.circleName)
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-[#1F2937] dark:text-[#F3F2EE] truncate">
-                          {u.circleName} · New plan
-                        </p>
-                        <p className="text-[11px] text-[#6B7280] dark:text-[#A1A19A] truncate">
-                          {u.planTitle}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleJoinCirclePlanUpdate(u)}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                  (() => {
+                    const summary = formatPlanUpdateSummary(u);
+                    return (
+                      <div
+                        key={u.id}
+                        className="w-full bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-3 flex items-center justify-between gap-3 shadow-2xs"
                       >
-                        Join / Switch
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDismissPlanUpdate(u.id)}
-                        aria-label="Dismiss plan update"
-                        className="px-2 py-1.5 rounded-lg text-[11px] font-medium text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] cursor-pointer"
-                      >
-                        Later
-                      </button>
-                    </div>
-                  </div>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-full overflow-hidden bg-[#DDE6E1] text-[#4A6B5D] flex items-center justify-center font-editorial text-sm font-semibold shrink-0">
+                            {u.avatarUrl ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={u.avatarUrl}
+                                alt={u.circleName}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              getInitials(u.circleName)
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#1F2937] dark:text-[#F3F2EE] truncate">
+                              {summary.title}
+                            </p>
+                            <p className="text-[11px] text-[#6B7280] dark:text-[#A1A19A] truncate">
+                              {summary.subtitle}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {u.planId && (
+                            <button
+                              type="button"
+                              onClick={() => handleJoinCirclePlanUpdate(u)}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                            >
+                              Join / Switch
+                            </button>
+                          )}
+                          {canRestorePreviousPlan(u) && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRestoreCirclePlanUpdate(u)}
+                              title={
+                                u.previousPlanTitle
+                                  ? `Restore ${u.previousPlanTitle}`
+                                  : "Restore previous state"
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] text-[11px] font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] transition-colors cursor-pointer"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Restore</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleDismissPlanUpdate(u.id)}
+                            aria-label="Dismiss plan update"
+                            className="px-2 py-1.5 rounded-lg text-[11px] font-medium text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] cursor-pointer"
+                          >
+                            Later
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()
                 ) : u.kind === "notification" ? (
                   <div
                     key={u.id}
@@ -1344,7 +1454,8 @@ export default function HomeClient({
                           )}
                         </div>
                         <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] flex items-center justify-center text-[#4A6B5D]">
-                          {u.notificationKind === "prayer_tap" ? (
+                          {u.notificationKind === "prayer_tap" ||
+                          u.notificationKind === "prayer_update" ? (
                             <Heart className="w-2.5 h-2.5 fill-current" />
                           ) : u.notificationKind === "verse_note" ? (
                             <BookOpen className="w-2.5 h-2.5" />

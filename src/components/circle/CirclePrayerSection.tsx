@@ -1,8 +1,26 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { CheckCircle2, Heart, Loader2, Send, Trash2 } from "lucide-react";
+import {
+  Calendar,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Heart,
+  Loader2,
+  MessageSquarePlus,
+  Send,
+  Trash2,
+} from "lucide-react";
 import { getInitials } from "@/components/ui/Navbar";
+import {
+  computePrayerExpiresAt,
+  formatPrayerWindowLabel,
+  isPrayerExpired,
+  partitionPrayers,
+  type PrayerDurationPreset,
+} from "@/lib/circle/prayer-timeline";
 import { triggerEventPush } from "@/lib/notifications/push-client";
 import { createClient } from "@/lib/supabase/client";
 import type { CircleInfo, CircleMemberProfile } from "@/lib/types/circle";
@@ -13,6 +31,16 @@ interface PrayerRequestRow {
   user_id: string;
   content: string;
   is_answered: boolean;
+  expires_at: string | null;
+  created_at: string;
+}
+
+interface PrayerUpdateRow {
+  id: string;
+  prayer_id: string;
+  user_id: string;
+  kind: "update" | "answered";
+  content: string;
   created_at: string;
 }
 
@@ -47,10 +75,26 @@ export default function CirclePrayerSection({
   const [responsesByPrayer, setResponsesByPrayer] = useState<
     Map<string, Set<string>>
   >(new Map());
+  const [updatesByPrayer, setUpdatesByPrayer] = useState<
+    Map<string, PrayerUpdateRow[]>
+  >(new Map());
   const [loading, setLoading] = useState(true);
   const [newContent, setNewContent] = useState("");
+  const [durationPreset, setDurationPreset] =
+    useState<PrayerDurationPreset>("ongoing");
+  const [customEndDate, setCustomEndDate] = useState("");
   const [posting, setPosting] = useState(false);
   const [busyPrayerId, setBusyPrayerId] = useState<string | null>(null);
+  const [activeUpdatePrayerId, setActiveUpdatePrayerId] = useState<
+    string | null
+  >(null);
+  const [updateDraft, setUpdateDraft] = useState("");
+  const [postingUpdate, setPostingUpdate] = useState(false);
+  const [answeringPrayerId, setAnsweringPrayerId] = useState<string | null>(
+    null
+  );
+  const [answerNoteDraft, setAnswerNoteDraft] = useState("");
+  const [showPastSection, setShowPastSection] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const memberMap = new Map(members.map((m) => [m.user_id, m]));
@@ -59,20 +103,27 @@ export default function CirclePrayerSection({
     const supabase = createClient();
     const { data: reqRows } = await supabase
       .from("prayer_requests")
-      .select("id, circle_id, user_id, content, is_answered, created_at")
+      .select("id, circle_id, user_id, content, is_answered, expires_at, created_at")
       .eq("circle_id", circle.id)
       .order("is_answered", { ascending: true })
       .order("created_at", { ascending: false });
 
-    const list = reqRows || [];
+    const list = (reqRows || []) as PrayerRequestRow[];
     setRequests(list);
 
     if (list.length > 0) {
       const prayerIds = list.map((r) => r.id);
-      const { data: respRows } = await supabase
-        .from("prayer_responses")
-        .select("prayer_id, user_id")
-        .in("prayer_id", prayerIds);
+      const [{ data: respRows }, { data: updateRows }] = await Promise.all([
+        supabase
+          .from("prayer_responses")
+          .select("prayer_id, user_id")
+          .in("prayer_id", prayerIds),
+        supabase
+          .from("prayer_updates")
+          .select("id, prayer_id, user_id, kind, content, created_at")
+          .in("prayer_id", prayerIds)
+          .order("created_at", { ascending: true }),
+      ]);
 
       const map = new Map<string, Set<string>>();
       for (const row of (respRows || []) as PrayerResponseRow[]) {
@@ -80,8 +131,17 @@ export default function CirclePrayerSection({
         map.get(row.prayer_id)!.add(row.user_id);
       }
       setResponsesByPrayer(map);
+
+      const uMap = new Map<string, PrayerUpdateRow[]>();
+      for (const u of (updateRows || []) as PrayerUpdateRow[]) {
+        const arr = uMap.get(u.prayer_id) || [];
+        arr.push(u);
+        uMap.set(u.prayer_id, arr);
+      }
+      setUpdatesByPrayer(uMap);
     } else {
       setResponsesByPrayer(new Map());
+      setUpdatesByPrayer(new Map());
     }
 
     setLoading(false);
@@ -127,6 +187,17 @@ export default function CirclePrayerSection({
           loadPrayers();
         }
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "prayer_updates",
+        },
+        () => {
+          loadPrayers();
+        }
+      )
       .subscribe();
 
     return () => {
@@ -142,11 +213,13 @@ export default function CirclePrayerSection({
 
     const supabase = createClient();
     const trimmed = newContent.trim();
+    const expiresAt = computePrayerExpiresAt(durationPreset, customEndDate);
     const { error: insertErr } = await supabase.from("prayer_requests").insert({
       circle_id: circle.id,
       user_id: currentUserId,
       content: trimmed,
       is_answered: false,
+      expires_at: expiresAt,
     });
 
     setPosting(false);
@@ -160,6 +233,8 @@ export default function CirclePrayerSection({
       preview: trimmed,
     });
     setNewContent("");
+    setDurationPreset("ongoing");
+    setCustomEndDate("");
     await loadPrayers();
   }
 
@@ -192,14 +267,123 @@ export default function CirclePrayerSection({
   }
 
   async function handleToggleAnswered(req: PrayerRequestRow) {
+    if (!req.is_answered) {
+      setAnsweringPrayerId(req.id);
+      setAnswerNoteDraft("");
+      return;
+    }
     setError(null);
     const supabase = createClient();
     const { error: updateErr } = await supabase
       .from("prayer_requests")
-      .update({ is_answered: !req.is_answered })
+      .update({ is_answered: false })
       .eq("id", req.id);
     if (updateErr) {
       setError("Could not update prayer status. Please try again.");
+      return;
+    }
+    await loadPrayers();
+  }
+
+  async function handleConfirmAnswered(req: PrayerRequestRow) {
+    setPostingUpdate(true);
+    setError(null);
+    const supabase = createClient();
+    const { error: updateErr } = await supabase
+      .from("prayer_requests")
+      .update({ is_answered: true })
+      .eq("id", req.id);
+
+    if (updateErr) {
+      setPostingUpdate(false);
+      setError("Could not mark prayer as answered. Please try again.");
+      return;
+    }
+
+    const note = answerNoteDraft.trim();
+    if (note) {
+      const { error: noteErr } = await supabase.from("prayer_updates").insert({
+        prayer_id: req.id,
+        user_id: currentUserId,
+        kind: "answered",
+        content: note,
+      });
+      if (!noteErr) {
+        triggerEventPush({
+          eventType: "prayer_update",
+          circleId: circle.id,
+          prayerId: req.id,
+          preview: note,
+        });
+      }
+    }
+
+    setPostingUpdate(false);
+    setAnsweringPrayerId(null);
+    setAnswerNoteDraft("");
+    await loadPrayers();
+  }
+
+  async function handlePostUpdate(prayerId: string) {
+    const trimmed = updateDraft.trim();
+    if (!trimmed) return;
+    setPostingUpdate(true);
+    setError(null);
+
+    const supabase = createClient();
+    const { error: insertErr } = await supabase.from("prayer_updates").insert({
+      prayer_id: prayerId,
+      user_id: currentUserId,
+      kind: "update",
+      content: trimmed,
+    });
+
+    setPostingUpdate(false);
+    if (insertErr) {
+      setError("Could not post prayer update. Please try again.");
+      return;
+    }
+
+    triggerEventPush({
+      eventType: "prayer_update",
+      circleId: circle.id,
+      prayerId,
+      preview: trimmed,
+    });
+    setActiveUpdatePrayerId(null);
+    setUpdateDraft("");
+    await loadPrayers();
+  }
+
+  async function handleDeleteUpdate(updateId: string) {
+    setError(null);
+    const supabase = createClient();
+    const { error: delErr } = await supabase
+      .from("prayer_updates")
+      .delete()
+      .eq("id", updateId);
+    if (delErr) {
+      setError("Could not delete prayer update. Please try again.");
+      return;
+    }
+    await loadPrayers();
+  }
+
+  async function handleExtendPrayer(
+    prayerId: string,
+    preset: PrayerDurationPreset
+  ) {
+    setBusyPrayerId(prayerId);
+    setError(null);
+    const nextExpiresAt = computePrayerExpiresAt(preset);
+    const supabase = createClient();
+    const { error: updErr } = await supabase
+      .from("prayer_requests")
+      .update({ expires_at: nextExpiresAt })
+      .eq("id", prayerId);
+    setBusyPrayerId(null);
+    if (updErr) {
+      setError("Could not extend prayer window. Please try again.");
       return;
     }
     await loadPrayers();
@@ -246,12 +430,12 @@ export default function CirclePrayerSection({
             value={newContent}
             onChange={(e) => setNewContent(e.target.value)}
             placeholder="How can your circle pray for you this week?"
-            className="flex-1 bg-[#FAF9F6] border border-[#E6E1D6] rounded-xl px-3.5 py-2 text-xs text-[#1F2937] placeholder-[#6B7280] focus:outline-none focus:border-[#4A6B5D]"
+            className="flex-1 bg-[#FAF9F6] dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-xl px-3.5 py-2 text-xs text-[#1F2937] dark:text-[#F3F2EE] placeholder-[#6B7280] focus:outline-none focus:border-[#4A6B5D] dark:focus:border-[#7C9A82]"
           />
           <button
             type="submit"
             disabled={posting || !newContent.trim()}
-            className="px-3.5 py-2 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            className="px-3.5 py-2 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
           >
             {posting ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -261,31 +445,81 @@ export default function CirclePrayerSection({
             <span>Share</span>
           </button>
         </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+          <span className="inline-flex items-center gap-1 text-[11px] text-[#6B7280] dark:text-[#A1A19A] mr-1">
+            <Clock className="w-3 h-3" />
+            <span>Open for:</span>
+          </span>
+          {(
+            [
+              { id: "ongoing", label: "Ongoing" },
+              { id: "7d", label: "1 week" },
+              { id: "14d", label: "2 weeks" },
+              { id: "30d", label: "1 month" },
+              { id: "custom", label: "Custom" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setDurationPreset(opt.id)}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors cursor-pointer ${
+                durationPreset === opt.id
+                  ? "bg-[#4A6B5D] text-white dark:bg-[#63826A]"
+                  : "bg-[#F4F1EA] dark:bg-[#141413] text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE]"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+          {durationPreset === "custom" && (
+            <div className="inline-flex items-center gap-1.5 ml-1">
+              <Calendar className="w-3 h-3 text-[#6B7280]" />
+              <input
+                type="date"
+                value={customEndDate}
+                min={new Date().toISOString().slice(0, 10)}
+                onChange={(e) => setCustomEndDate(e.target.value)}
+                aria-label="Custom prayer end date"
+                className="px-2 py-1 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] text-[11px] text-[#1F2937] dark:text-[#F3F2EE]"
+              />
+            </div>
+          )}
+        </div>
       </form>
 
       {/* Prayer Requests List */}
       {loading ? (
-        <div className="p-8 bg-white border border-[#E6E1D6] rounded-2xl flex items-center justify-center text-xs text-[#6B7280]">
+        <div className="p-8 bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl flex items-center justify-center text-xs text-[#6B7280] dark:text-[#A1A19A]">
           <Loader2 className="w-4 h-4 animate-spin mr-2" />
           Loading circle prayers...
         </div>
       ) : requests.length === 0 ? (
-        <div className="p-6 bg-white border border-[#E6E1D6] rounded-2xl text-center space-y-1">
-          <p className="font-editorial text-base font-medium text-[#1F2937]">
+        <div className="p-6 bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl text-center space-y-1">
+          <p className="font-editorial text-base font-medium text-[#1F2937] dark:text-[#F3F2EE]">
             Carry One Another in Prayer
           </p>
-          <p className="text-xs text-[#6B7280]">
+          <p className="text-xs text-[#6B7280] dark:text-[#A1A19A]">
             No prayer requests shared yet. Post a request above so your circle
             can pray with you.
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {requests.map((req) => {
+        (() => {
+          const { active, past } = partitionPrayers(requests);
+
+          const renderPrayerCard = (req: PrayerRequestRow) => {
             const author = memberMap.get(req.user_id);
             const authorName = author?.display_name || "Fellow Reader";
             const firstName = authorName.split(" ")[0];
             const isMine = req.user_id === currentUserId;
+            const expired = isPrayerExpired(req.expires_at, req.is_answered);
+            const windowLabel = formatPrayerWindowLabel(
+              req.expires_at,
+              req.is_answered
+            );
+            const updates = updatesByPrayer.get(req.id) || [];
             const responderIds = Array.from(
               responsesByPrayer.get(req.id) || []
             );
@@ -313,16 +547,16 @@ export default function CirclePrayerSection({
               <div
                 key={req.id}
                 className={`rounded-2xl p-4 border transition-colors ${
-                  req.is_answered
-                    ? "bg-white border-[#E6E1D6]"
-                    : "bg-[#F3F7F4] border-[#CFE0D6]"
+                  req.is_answered || expired
+                    ? "bg-white dark:bg-[#1C1C1A] border-[#E6E1D6] dark:border-[#2C2C28]"
+                    : "bg-[#F3F7F4] dark:bg-[#1A211C] border-[#CFE0D6] dark:border-[#2E3D33]"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <button
                     type="button"
                     onClick={() => author && onSelectMember?.(author)}
-                    className="flex items-center gap-2 text-left cursor-pointer"
+                    className="flex flex-wrap items-center gap-2 text-left cursor-pointer"
                   >
                     <span className="w-7 h-7 rounded-full overflow-hidden bg-[#DDE6E1] text-[#4A6B5D] flex items-center justify-center text-[10px] font-semibold shrink-0">
                       {author?.avatar_url ? (
@@ -336,22 +570,34 @@ export default function CirclePrayerSection({
                         getInitials(authorName)
                       )}
                     </span>
-                    <span className="text-xs font-semibold text-[#1F2937]">
+                    <span className="text-xs font-semibold text-[#1F2937] dark:text-[#F3F2EE]">
                       {authorName}
                     </span>
                     <span
                       className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                         req.is_answered
-                          ? "bg-[#EBF1EE] text-[#4A6B5D]"
-                          : "bg-[#4A6B5D] text-white"
+                          ? "bg-[#EBF1EE] dark:bg-[#202923] text-[#4A6B5D] dark:text-[#8FB096]"
+                          : expired
+                            ? "bg-[#F4F1EA] dark:bg-[#252522] text-[#6B7280] dark:text-[#A1A19A]"
+                            : "bg-[#4A6B5D] dark:bg-[#63826A] text-white"
                       }`}
                     >
-                      {req.is_answered ? "Answered" : "Prayer Request"}
+                      {req.is_answered
+                        ? "Answered"
+                        : expired
+                          ? "Concluded"
+                          : "Prayer Request"}
                     </span>
+                    {windowLabel && !expired && (
+                      <span className="inline-flex items-center gap-1 text-[10px] text-[#6B7280] dark:text-[#A1A19A]">
+                        <Clock className="w-2.5 h-2.5" />
+                        {windowLabel}
+                      </span>
+                    )}
                   </button>
 
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10.5px] text-[#6B7280]">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[10.5px] text-[#6B7280] dark:text-[#A1A19A]">
                       {formatPrayerTime(req.created_at)}
                     </span>
                     {isMine && (
@@ -367,20 +613,157 @@ export default function CirclePrayerSection({
                   </div>
                 </div>
 
-                <p className="text-[13.5px] leading-relaxed text-[#1F2937] mb-3 whitespace-pre-wrap">
+                <p className="text-[13.5px] leading-relaxed text-[#1F2937] dark:text-[#F3F2EE] mb-3 whitespace-pre-wrap">
                   {req.content}
                 </p>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#DCE8E0]">
-                  <div className="flex items-center gap-2">
+                {/* Prayer Timeline Updates */}
+                {updates.length > 0 && (
+                  <div className="ml-2 pl-3.5 border-l-2 border-[#CFE0D6] dark:border-[#36493C] space-y-2.5 mb-3">
+                    {updates.map((upd) => (
+                      <div key={upd.id} className="relative">
+                        <span
+                          className={`absolute -left-[19px] top-1 w-2 h-2 rounded-full ${
+                            upd.kind === "answered"
+                              ? "bg-[#4A6B5D] dark:bg-[#7C9A82]"
+                              : "bg-[#9CB3A4] dark:bg-[#526B59]"
+                          }`}
+                        />
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#4A6B5D] dark:text-[#8FB096]">
+                            {upd.kind === "answered" ? "Answered" : "Update"} ·{" "}
+                            <span className="font-normal normal-case text-[#6B7280] dark:text-[#A1A19A]">
+                              {formatPrayerTime(upd.created_at)}
+                            </span>
+                          </span>
+                          {isMine && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteUpdate(upd.id)}
+                              title="Delete update"
+                              className="text-[#6B7280] hover:text-red-600 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-xs leading-relaxed text-[#1F2937] dark:text-[#E5E4DF] whitespace-pre-wrap mt-0.5">
+                          {upd.content}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Inline + Add Update form */}
+                {isMine && activeUpdatePrayerId === req.id && (
+                  <div className="mb-3 p-2.5 rounded-xl bg-white dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2C2C28] space-y-2">
+                    <textarea
+                      rows={2}
+                      value={updateDraft}
+                      onChange={(e) => setUpdateDraft(e.target.value)}
+                      placeholder="Share a brief update for those praying..."
+                      className="w-full bg-[#FAF9F6] dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-lg px-2.5 py-1.5 text-xs text-[#1F2937] dark:text-[#F3F2EE] focus:outline-none focus:border-[#4A6B5D]"
+                    />
+                    <div className="flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveUpdatePrayerId(null);
+                          setUpdateDraft("");
+                        }}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#6B7280] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={postingUpdate || !updateDraft.trim()}
+                        onClick={() => void handlePostUpdate(req.id)}
+                        className="px-3 py-1 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                      >
+                        {postingUpdate ? "Posting..." : "Post Update"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Inline Mark Answered + optional praise note */}
+                {isMine && answeringPrayerId === req.id && (
+                  <div className="mb-3 p-2.5 rounded-xl bg-white dark:bg-[#141413] border border-[#CFE0D6] dark:border-[#36493C] space-y-2">
+                    <p className="text-[11px] font-medium text-[#1F2937] dark:text-[#F3F2EE]">
+                      Mark as Answered (optional praise note)
+                    </p>
+                    <textarea
+                      rows={2}
+                      value={answerNoteDraft}
+                      onChange={(e) => setAnswerNoteDraft(e.target.value)}
+                      placeholder="Share how God answered (optional)..."
+                      className="w-full bg-[#FAF9F6] dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-lg px-2.5 py-1.5 text-xs text-[#1F2937] dark:text-[#F3F2EE] focus:outline-none focus:border-[#4A6B5D]"
+                    />
+                    <div className="flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAnsweringPrayerId(null);
+                          setAnswerNoteDraft("");
+                        }}
+                        className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#6B7280] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={postingUpdate}
+                        onClick={() => void handleConfirmAnswered(req)}
+                        className="px-3 py-1 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] text-white text-[11px] font-semibold disabled:opacity-50 cursor-pointer"
+                      >
+                        {postingUpdate
+                          ? "Saving..."
+                          : answerNoteDraft.trim()
+                            ? "Save & Mark Answered"
+                            : "Mark Answered"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Quick-extend controls for concluded prayers */}
+                {isMine && expired && !req.is_answered && (
+                  <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] text-[#6B7280] dark:text-[#A1A19A]">
+                      Extend window:
+                    </span>
+                    {(
+                      [
+                        { id: "7d", label: "+1 week" },
+                        { id: "14d", label: "+2 weeks" },
+                        { id: "ongoing", label: "Make Ongoing" },
+                      ] as const
+                    ).map((ext) => (
+                      <button
+                        key={ext.id}
+                        type="button"
+                        disabled={busyPrayerId === req.id}
+                        onClick={() => void handleExtendPrayer(req.id, ext.id)}
+                        className="px-2 py-0.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] text-[10.5px] font-medium text-[#4A6B5D] dark:text-[#8FB096] hover:bg-[#EBF1EE] dark:hover:bg-[#202923] cursor-pointer"
+                      >
+                        {ext.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#DCE8E0] dark:border-[#2C2C28]">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       disabled={busyPrayerId === req.id}
                       onClick={() => handleTogglePraying(req.id)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
                         isPraying
-                          ? "bg-[#4A6B5D] text-white"
-                          : "bg-white border border-[#CFE0D6] text-[#4A6B5D] hover:bg-[#EBF1EE]"
+                          ? "bg-[#4A6B5D] text-white dark:bg-[#63826A]"
+                          : "bg-white dark:bg-[#141413] border border-[#CFE0D6] dark:border-[#2C2C28] text-[#4A6B5D] dark:text-[#8FB096] hover:bg-[#EBF1EE] dark:hover:bg-[#202923]"
                       }`}
                     >
                       <Heart className="w-3.5 h-3.5" />
@@ -390,16 +773,31 @@ export default function CirclePrayerSection({
                     </button>
 
                     {isMine && (
-                      <button
-                        type="button"
-                        onClick={() => handleToggleAnswered(req)}
-                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#E6E1D6] text-[11px] font-medium text-[#1F2937] hover:bg-[#F4F1EA] flex items-center gap-1 cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#4A6B5D]" />
-                        <span>
-                          {req.is_answered ? "Reopen" : "Mark Answered"}
-                        </span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveUpdatePrayerId(
+                              activeUpdatePrayerId === req.id ? null : req.id
+                            );
+                            setUpdateDraft("");
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2C2C28] text-[11px] font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] flex items-center gap-1 cursor-pointer"
+                        >
+                          <MessageSquarePlus className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#8FB096]" />
+                          <span>Update</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleAnswered(req)}
+                          className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2C2C28] text-[11px] font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] flex items-center gap-1 cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#8FB096]" />
+                          <span>
+                            {req.is_answered ? "Reopen" : "Mark Answered"}
+                          </span>
+                        </button>
+                      </>
                     )}
                   </div>
 
@@ -413,7 +811,7 @@ export default function CirclePrayerSection({
                           return (
                             <span
                               key={uid}
-                              className="w-5 h-5 rounded-full overflow-hidden ring-1 ring-white bg-[#DDE6E1] text-[#4A6B5D] flex items-center justify-center text-[8.5px] font-semibold"
+                              className="w-5 h-5 rounded-full overflow-hidden ring-1 ring-white dark:ring-[#1C1C1A] bg-[#DDE6E1] text-[#4A6B5D] flex items-center justify-center text-[8.5px] font-semibold"
                             >
                               {m?.avatar_url ? (
                                 // eslint-disable-next-line @next/next/no-img-element
@@ -430,15 +828,47 @@ export default function CirclePrayerSection({
                         })}
                       </div>
                     )}
-                    <span className="text-[11px] text-[#4A6B5D] font-medium truncate">
+                    <span className="text-[11px] text-[#4A6B5D] dark:text-[#8FB096] font-medium truncate">
                       {statusText}
                     </span>
                   </div>
                 </div>
               </div>
             );
-          })}
-        </div>
+          };
+
+          return (
+            <div className="space-y-4">
+              {active.length === 0 ? (
+                <div className="p-5 bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl text-center text-xs text-[#6B7280] dark:text-[#A1A19A]">
+                  No active prayer requests right now.
+                </div>
+              ) : (
+                <div className="space-y-3">{active.map(renderPrayerCard)}</div>
+              )}
+
+              {past.length > 0 && (
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowPastSection((prev) => !prev)}
+                    className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F4F1EA] dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] text-xs font-semibold text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] transition-colors cursor-pointer"
+                  >
+                    <span>Past &amp; Answered ({past.length})</span>
+                    {showPastSection ? (
+                      <ChevronUp className="w-4 h-4" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" />
+                    )}
+                  </button>
+                  {showPastSection && (
+                    <div className="space-y-3">{past.map(renderPrayerCard)}</div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })()
       )}
     </div>
   );

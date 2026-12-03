@@ -82,6 +82,10 @@ export default function CircleSettingsView({
   const [savingName, setSavingName] = useState(false);
   const [savingPlan, setSavingPlan] = useState(false);
   const [planModalOpen, setPlanModalOpen] = useState(false);
+  const [pendingPlanChange, setPendingPlanChange] = useState<{
+    nextPlanId: string;
+    nextPlanTitle: string;
+  } | null>(null);
   const [syncingMyPlan, setSyncingMyPlan] = useState(false);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [leavingCircle, setLeavingCircle] = useState(false);
@@ -377,6 +381,11 @@ export default function CircleSettingsView({
 
   async function handleSharedPlanChange(nextPlanId: string) {
     if (!circle) return;
+    const previousPlanId = circle.shared_plan_id || null;
+    const previousPlanTitle = previousPlanId
+      ? getSharedPlanTitle(previousPlanId) || previousPlanId
+      : null;
+
     setSharedPlanId(nextPlanId);
     setSavingPlan(true);
     setFeedback(null);
@@ -389,6 +398,7 @@ export default function CircleSettingsView({
 
     setSavingPlan(false);
     if (error) {
+      setSharedPlanId(previousPlanId || "");
       setFeedback({ type: "error", text: error.message });
       return;
     }
@@ -397,12 +407,16 @@ export default function CircleSettingsView({
       prev ? { ...prev, shared_plan_id: nextPlanId || null } : prev
     );
 
-    if (nextPlanId && userId) {
+    if (userId) {
       await supabase.from("circle_plan_updates").insert({
         circle_id: circle.id,
         actor_id: userId,
-        plan_id: nextPlanId,
-        plan_title: getSharedPlanTitle(nextPlanId) || nextPlanId,
+        plan_id: nextPlanId || null,
+        plan_title: nextPlanId
+          ? getSharedPlanTitle(nextPlanId) || nextPlanId
+          : null,
+        previous_plan_id: previousPlanId,
+        previous_plan_title: previousPlanTitle,
       });
     }
 
@@ -411,6 +425,7 @@ export default function CircleSettingsView({
         ? localStorage.getItem("selected_reading_plan")
         : null;
     setMyPlanSynced(Boolean(nextPlanId && localPlan === nextPlanId));
+    setPendingPlanChange(null);
     setFeedback({
       type: "success",
       text: nextPlanId
@@ -420,19 +435,22 @@ export default function CircleSettingsView({
     onCircleUpdated?.();
   }
 
-  async function handleNewCirclePlanComplete(result: NewPlanResult) {
-    if (result.kind === "preset" && result.presetId) {
-      await handleSharedPlanChange(result.presetId);
-    } else {
-      const encoded = encodeSharedCustomPlan({
-        title: result.title,
-        books: result.books,
-        chaptersPerDay: result.chaptersPerDay,
-        restDays: result.restDays,
-      });
-      await handleSharedPlanChange(encoded);
-    }
+  function handleNewCirclePlanComplete(result: NewPlanResult) {
+    const nextPlanId =
+      result.kind === "preset" && result.presetId
+        ? result.presetId
+        : encodeSharedCustomPlan({
+            title: result.title,
+            books: result.books,
+            chaptersPerDay: result.chaptersPerDay,
+            restDays: result.restDays,
+          });
     setPlanModalOpen(false);
+    if (nextPlanId === sharedPlanId) return;
+    setPendingPlanChange({
+      nextPlanId,
+      nextPlanTitle: getSharedPlanTitle(nextPlanId) || result.title || nextPlanId,
+    });
   }
 
   async function handleSyncMyPlan() {
@@ -856,7 +874,9 @@ export default function CircleSettingsView({
             <button
               type="button"
               disabled={savingPlan}
-              onClick={() => handleSharedPlanChange("")}
+              onClick={() =>
+                setPendingPlanChange({ nextPlanId: "", nextPlanTitle: "" })
+              }
               className="text-xs font-medium text-[#6B7280] dark:text-[#A1A19A] hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
             >
               Clear
@@ -920,6 +940,57 @@ export default function CircleSettingsView({
                 : "Sync My Plan to Circle"}
             </span>
           </button>
+        )}
+
+        {pendingPlanChange && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Confirm shared reading plan change"
+            className="p-3.5 rounded-xl bg-[#FAF9F6] dark:bg-[#141413] border border-[#CFE0D6] dark:border-[#36493C] space-y-2.5"
+          >
+            <p className="text-xs font-semibold text-[#1F2937] dark:text-[#F3F2EE]">
+              {pendingPlanChange.nextPlanId
+                ? sharedPlanId
+                  ? "Change Circle's shared plan?"
+                  : "Set Circle's shared plan?"
+                : "Clear Circle's shared plan?"}
+            </p>
+            <p className="text-xs text-[#6B7280] dark:text-[#A1A19A] leading-relaxed">
+              {pendingPlanChange.nextPlanId
+                ? sharedPlanId
+                  ? `Change ${circle.name}'s plan from "${getSharedPlanTitle(sharedPlanId) || sharedPlanId}" to "${pendingPlanChange.nextPlanTitle}"? All ${members.length} ${members.length === 1 ? "member" : "members"} will be notified.`
+                  : `Set ${circle.name}'s shared plan to "${pendingPlanChange.nextPlanTitle}"? All ${members.length} ${members.length === 1 ? "member" : "members"} will be notified.`
+                : `Remove "${getSharedPlanTitle(sharedPlanId) || sharedPlanId}" as ${circle.name}'s shared plan? All ${members.length} ${members.length === 1 ? "member" : "members"} will be notified.`}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={savingPlan}
+                onClick={() => setPendingPlanChange(null)}
+                className="py-2 px-3 rounded-lg bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] transition-colors cursor-pointer disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingPlan}
+                onClick={() =>
+                  void handleSharedPlanChange(pendingPlanChange.nextPlanId)
+                }
+                className="py-2 px-3 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {savingPlan && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>
+                  {savingPlan
+                    ? "Saving..."
+                    : pendingPlanChange.nextPlanId
+                      ? "Confirm Change"
+                      : "Confirm Clear"}
+                </span>
+              </button>
+            </div>
+          </div>
         )}
       </section>
 

@@ -5,12 +5,14 @@ export type PushEventType =
   | "dm"
   | "circle_message"
   | "circle_reply"
-  | "prayer_request";
+  | "prayer_request"
+  | "prayer_update";
 
 interface NotifyEventPushBody {
   eventType?: PushEventType;
   circleId?: string | null;
   friendshipId?: string | null;
+  prayerId?: string | null;
   preview?: string;
 }
 
@@ -19,6 +21,7 @@ const VALID_EVENT_TYPES = new Set<PushEventType>([
   "circle_message",
   "circle_reply",
   "prayer_request",
+  "prayer_update",
 ]);
 
 function truncatePreview(raw: string | undefined, maxLen = 110): string {
@@ -106,7 +109,25 @@ export async function POST(request: Request) {
     return Response.json({ error: rpcError.message }, { status: 400 });
   }
 
-  const subs = subscriptions || [];
+  const subsRaw = subscriptions || [];
+  let subs = subsRaw;
+
+  if (eventType === "prayer_update") {
+    const prayerId = body.prayerId?.trim() || null;
+    if (!prayerId) {
+      return Response.json(
+        { error: "prayerId is required for prayer_update events" },
+        { status: 400 }
+      );
+    }
+    const { data: responders } = await supabase
+      .from("prayer_responses")
+      .select("user_id")
+      .eq("prayer_id", prayerId);
+    const responderIds = new Set((responders || []).map((r) => r.user_id));
+    subs = subsRaw.filter((sub) => responderIds.has(sub.user_id));
+  }
+
   if (subs.length === 0) {
     return Response.json({ sent: 0, attempted: 0, configured: true });
   }
@@ -141,6 +162,13 @@ export async function POST(request: Request) {
       : `${senderFirst} shared a prayer request`;
     url = `/circles/${circleId}`;
     tag = `prayer-${circleId}`;
+  } else if (eventType === "prayer_update") {
+    title = `Prayer Update · ${circleName}`;
+    msgBody = snippet
+      ? `${senderFirst}: ${snippet}`
+      : `${senderFirst} posted a prayer update`;
+    url = `/circles/${circleId}`;
+    tag = `prayer-update-${body.prayerId || circleId}`;
   } else {
     title = `${senderFirst} · ${circleName}`;
     msgBody = snippet || "New message in your Circle";

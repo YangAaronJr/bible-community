@@ -35,9 +35,15 @@ export function triggerRingPush(params: {
 }
 
 export function triggerEventPush(params: {
-  eventType: "dm" | "circle_message" | "circle_reply" | "prayer_request";
+  eventType:
+    | "dm"
+    | "circle_message"
+    | "circle_reply"
+    | "prayer_request"
+    | "prayer_update";
   circleId?: string | null;
   friendshipId?: string | null;
+  prayerId?: string | null;
   preview?: string;
 }) {
   fetch("/api/notifications/push", {
