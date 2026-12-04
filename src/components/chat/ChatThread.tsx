@@ -239,6 +239,7 @@ export default function ChatThread({
   const scaledPx = (px: number) => `${Math.round(px * chatTextScale * 10) / 10}px`;
   const resolvedImageKeysRef = useRef<Set<string>>(new Set());
   const messagesRef = useRef<ChatMessageRow[]>([]);
+  const onMessagesUpdatedRef = useRef(onMessagesUpdated);
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const previewUrlRef = useRef<string | null>(null);
   const participantMap = new Map(participants.map((p) => [p.user_id, p]));
@@ -246,6 +247,10 @@ export default function ChatThread({
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+
+  useEffect(() => {
+    onMessagesUpdatedRef.current = onMessagesUpdated;
+  }, [onMessagesUpdated]);
 
   useEffect(() => {
     previewUrlRef.current = previewUrl;
@@ -424,14 +429,13 @@ export default function ChatThread({
               combined[0].created_at
             )
           : null;
-      onMessagesUpdated?.(latest);
+      onMessagesUpdatedRef.current?.(latest);
       scrollToBottom();
     }
     setLoading(false);
   }, [
     buildFilteredQuery,
     loadPrayerResponses,
-    onMessagesUpdated,
     scrollToBottom,
   ]);
 
@@ -630,7 +634,7 @@ export default function ChatThread({
             ) {
               void loadPrayerResponses([...messagesRef.current, newMsg]);
             }
-            onMessagesUpdated?.(newMsg.created_at);
+            onMessagesUpdatedRef.current?.(newMsg.created_at);
             if (newMsg.parent_id === null) {
               scrollToBottom();
             }
@@ -678,7 +682,6 @@ export default function ChatThread({
     currentUserId,
     peerUserId,
     loadPrayerResponses,
-    onMessagesUpdated,
     scrollToBottom,
   ]);
 
@@ -831,7 +834,7 @@ export default function ChatThread({
         setMessages((prev) =>
           prev.some((m) => m.id === inserted.id) ? prev : [...prev, inserted]
         );
-        onMessagesUpdated?.(inserted.created_at);
+        onMessagesUpdatedRef.current?.(inserted.created_at);
         scrollToBottom();
         if (createdTopic) {
           setActiveThreadRootId(inserted.id);
@@ -1899,7 +1902,7 @@ export default function ChatThread({
             setMessages((prev) =>
               prev.some((m) => m.id === inserted.id) ? prev : [...prev, inserted]
             );
-            onMessagesUpdated?.(inserted.created_at);
+            onMessagesUpdatedRef.current?.(inserted.created_at);
           }}
           onDeleteReply={handleDeleteMessage}
           onSelectParticipant={onSelectParticipant}
