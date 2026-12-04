@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BellOff, BellRing, Check, Loader2 } from "lucide-react";
+import { BellOff, BellRing, Check, Loader2, Share } from "lucide-react";
 import {
   arrayBufferToBase64,
+  getPushSupportInfo,
+  type PushSupportStatus,
   urlBase64ToUint8Array,
 } from "@/lib/notifications/push-client";
 import { createClient } from "@/lib/supabase/client";
@@ -13,7 +15,8 @@ interface StepRemindersProps {
 }
 
 export default function StepReminders({ userId }: StepRemindersProps) {
-  const [supported, setSupported] = useState(false);
+  const [supportStatus, setSupportStatus] =
+    useState<PushSupportStatus>("unsupported");
   const [permissionState, setPermissionState] = useState<
     NotificationPermission | "unsupported"
   >("default");
@@ -28,18 +31,13 @@ export default function StepReminders({ userId }: StepRemindersProps) {
     let active = true;
     Promise.resolve().then(() => {
       if (!active || typeof window === "undefined") return;
-      const isSupported =
-        "serviceWorker" in navigator &&
-        "PushManager" in window &&
-        "Notification" in window;
-
-      setSupported(isSupported);
-      if (!isSupported) {
-        setPermissionState("unsupported");
+      const info = getPushSupportInfo();
+      setSupportStatus(info.status);
+      setPermissionState(info.permission);
+      if (info.status !== "supported") {
         return;
       }
 
-      setPermissionState(Notification.permission);
       navigator.serviceWorker
         .getRegistration("/sw.js")
         .then((reg) => reg?.pushManager.getSubscription())
@@ -55,7 +53,7 @@ export default function StepReminders({ userId }: StepRemindersProps) {
   }, []);
 
   async function handleEnablePush() {
-    if (!supported || busy) return;
+    if (supportStatus !== "supported" || busy) return;
     setBusy(true);
     setFeedback(null);
 
@@ -72,7 +70,7 @@ export default function StepReminders({ userId }: StepRemindersProps) {
       setPermissionState(permission);
       if (permission !== "granted") {
         throw new Error(
-          "Notification permission was denied. You can enable it later in browser settings."
+          "Notification permission was denied. You can enable it later in your browser or device settings."
         );
       }
 
@@ -136,8 +134,10 @@ export default function StepReminders({ userId }: StepRemindersProps) {
       <div className="p-5 rounded-xl bg-[#F4F1EA] border border-[#E6E1D6] space-y-4">
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-xl bg-[#EBF1EE] text-[#4A6B5D] flex items-center justify-center shrink-0">
-            {supported ? (
+            {supportStatus === "supported" ? (
               <BellRing className="w-5 h-5" />
+            ) : supportStatus === "ios-install-required" ? (
+              <Share className="w-5 h-5" />
             ) : (
               <BellOff className="w-5 h-5" />
             )}
@@ -147,16 +147,18 @@ export default function StepReminders({ userId }: StepRemindersProps) {
               Push Notifications
             </p>
             <p className="text-xs text-[#6B7280] leading-relaxed">
-              {!supported
+              {supportStatus === "ios-install-required"
+                ? "On iPhone or iPad, tap the Share button and choose \"Add to Home Screen\", then open Selah from your Home Screen to enable notifications."
+                : supportStatus === "unsupported"
                 ? "This browser does not support Web Push notifications. You can still read and join Circles normally."
                 : permissionState === "denied"
-                ? "Notifications are currently blocked in your browser settings. You can enable them anytime from Settings."
+                ? "Notifications are currently blocked in your browser or device settings. Allow notifications for Selah there to turn them on."
                 : "Receive a nudge when friends ring you or share prayer requests."}
             </p>
           </div>
         </div>
 
-        {supported && (
+        {supportStatus === "supported" && (
           <button
             type="button"
             onClick={handleEnablePush}

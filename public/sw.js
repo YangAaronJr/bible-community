@@ -39,21 +39,65 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl =
+  const rawUrl =
     (event.notification.data && event.notification.data.url) || "/social";
+
+  let target;
+  try {
+    target = new URL(rawUrl, self.location.origin);
+  } catch {
+    target = new URL("/social", self.location.origin);
+  }
+  if (target.origin !== self.location.origin) {
+    target = new URL("/social", self.location.origin);
+  }
 
   event.waitUntil(
     self.clients
       .matchAll({ type: "window", includeUncontrolled: true })
-      .then((clientList) => {
-        for (const client of clientList) {
-          if (client.url.includes(targetUrl) && "focus" in client) {
-            return client.focus();
+      .then(async (clientList) => {
+        const sameOriginClients = clientList.filter((client) => {
+          try {
+            return new URL(client.url).origin === target.origin;
+          } catch {
+            return false;
           }
+        });
+
+        const exactMatch = sameOriginClients.find((client) => {
+          const clientUrl = new URL(client.url);
+          return (
+            clientUrl.pathname === target.pathname &&
+            clientUrl.search === target.search
+          );
+        });
+
+        if (exactMatch) {
+          if ("focus" in exactMatch) {
+            return exactMatch.focus();
+          }
+          return undefined;
         }
+
+        const existingClient = sameOriginClients[0];
+        if (existingClient) {
+          let activeClient = existingClient;
+          if ("navigate" in existingClient) {
+            const navigated = await existingClient.navigate(target.href);
+            if (navigated) {
+              activeClient = navigated;
+            }
+          }
+          if ("focus" in activeClient) {
+            return activeClient.focus();
+          }
+          return undefined;
+        }
+
         if (self.clients.openWindow) {
-          return self.clients.openWindow(targetUrl);
+          return self.clients.openWindow(target.href);
         }
+        return undefined;
       })
   );
 });
