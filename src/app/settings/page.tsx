@@ -18,6 +18,8 @@ import { extractStorageObjectPath } from "@/lib/storage/paths";
 import { createClient } from "@/lib/supabase/client";
 import {
   arrayBufferToBase64,
+  getPushSupportInfo,
+  type PushSupportStatus,
   urlBase64ToUint8Array,
 } from "@/lib/notifications/push-client";
 
@@ -35,7 +37,11 @@ export default function SettingsPage() {
   const [themePref, setThemePref] = useState<"light" | "dark" | "system">(
     "system"
   );
-  const [pushSupported, setPushSupported] = useState(false);
+  const [pushStatus, setPushStatus] =
+    useState<PushSupportStatus>("unsupported");
+  const [pushPermission, setPushPermission] = useState<
+    NotificationPermission | "unsupported"
+  >("default");
   const [pushEnabled, setPushEnabled] = useState(false);
   const [togglingPush, setTogglingPush] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -86,12 +92,10 @@ export default function SettingsPage() {
         setThemePref(savedTheme);
       }
 
-      if (
-        "serviceWorker" in navigator &&
-        "PushManager" in window &&
-        "Notification" in window
-      ) {
-        setPushSupported(true);
+      const info = getPushSupportInfo();
+      setPushStatus(info.status);
+      setPushPermission(info.permission);
+      if (info.status === "supported") {
         navigator.serviceWorker
           .getRegistration("/sw.js")
           .then((reg) => reg?.pushManager.getSubscription())
@@ -108,7 +112,7 @@ export default function SettingsPage() {
   }, [loadSettings]);
 
   async function handleTogglePushNotifications() {
-    if (!userId || !pushSupported || togglingPush) return;
+    if (!userId || pushStatus !== "supported" || togglingPush) return;
     setTogglingPush(true);
     setFeedback(null);
 
@@ -142,9 +146,10 @@ export default function SettingsPage() {
       }
 
       const permission = await Notification.requestPermission();
+      setPushPermission(permission);
       if (permission !== "granted") {
         throw new Error(
-          "Notification permission was denied. Enable notifications in your browser settings."
+          "Notification permission was denied. Enable notifications for Selah in your browser or device settings."
         );
       }
 
@@ -500,9 +505,13 @@ export default function SettingsPage() {
                   </h2>
                 </div>
                 <p className="text-xs text-[#6B7280] mt-0.5">
-                  {pushSupported
-                    ? "Gentle lock-screen reminders"
-                    : "Unsupported browser"}
+                  {pushStatus === "ios-install-required"
+                    ? "Tap Share → Add to Home Screen, then open Selah from your Home Screen to enable notifications."
+                    : pushStatus === "unsupported"
+                    ? "Unsupported browser"
+                    : pushPermission === "denied"
+                    ? "Notifications are blocked in your browser or device settings."
+                    : "Gentle lock-screen reminders"}
                 </p>
               </div>
 
@@ -511,7 +520,11 @@ export default function SettingsPage() {
                 role="switch"
                 aria-checked={pushEnabled}
                 aria-label="Enable Ring Notifications"
-                disabled={!pushSupported || togglingPush}
+                disabled={
+                  pushStatus !== "supported" ||
+                  togglingPush ||
+                  (pushPermission === "denied" && !pushEnabled)
+                }
                 onClick={handleTogglePushNotifications}
                 className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 ${
                   pushEnabled
