@@ -417,6 +417,19 @@ export default function CircleWorkspace({
     }
   }
 
+  const activeCircleId = activeCircle?.id ?? null;
+  const handleMessagesUpdated = useCallback(
+    (latestCreatedAt: string | null) => {
+      if (!userId || !activeCircleId) return;
+      void syncCircleReadState(userId, activeCircleId, {
+        markChat: true,
+        latestIso: latestCreatedAt,
+      });
+      setHasUnreadGroupChat(false);
+    },
+    [userId, activeCircleId]
+  );
+
   if (loading) {
     return (
       <div className="px-5 py-4 space-y-4">
@@ -614,13 +627,7 @@ export default function CircleWorkspace({
           currentUserId={userId}
           onBack={() => openSubView("members")}
           onSelectMember={(m) => router.push(`/members/${m.user_id}`)}
-          onMessagesUpdated={(latestCreatedAt) => {
-            void syncCircleReadState(userId, activeCircle.id, {
-              markChat: true,
-              latestIso: latestCreatedAt,
-            });
-            setHasUnreadGroupChat(false);
-          }}
+          onMessagesUpdated={handleMessagesUpdated}
         />
       ) : subView === "prayer" && userId ? (
         <CirclePrayerSection
