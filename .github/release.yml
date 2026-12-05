@@ -1,0 +1,31 @@
+changelog:
+  exclude:
+    labels:
+      - duplicate
+      - invalid
+      - wontfix
+    authors:
+      - dependabot
+  categories:
+    - title: Features & Enhancements
+      labels:
+        - enhancement
+    - title: Bug Fixes
+      labels:
+        - bug
+    - title: UI & Design
+      labels:
+        - ui-rework
+        - design
+        - accessibility
+    - title: Performance & Refactors
+      labels:
+        - performance
+        - refactor
+    - title: Documentation & Maintenance
+      labels:
+        - documentation
+        - chore
+    - title: Other Changes
+      labels:
+        - "*"
