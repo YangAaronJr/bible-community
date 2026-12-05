@@ -1,5 +1,6 @@
 import { sendNotification, setVapidDetails } from "web-push";
 import { createClient } from "@/lib/supabase/server";
+import { cleanVapidKey, normalizeVapidSubject } from "@/lib/notifications/vapid";
 
 interface NotifyRingBody {
   circleId?: string | null;
@@ -8,8 +9,8 @@ interface NotifyRingBody {
 }
 
 export async function POST(request: Request) {
-  const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-  const privateKey = process.env.VAPID_PRIVATE_KEY;
+  const publicKey = cleanVapidKey(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY);
+  const privateKey = cleanVapidKey(process.env.VAPID_PRIVATE_KEY);
 
   if (!publicKey || !privateKey) {
     return Response.json({ sent: 0, configured: false }, { status: 200 });
@@ -62,8 +63,16 @@ export async function POST(request: Request) {
     return Response.json({ sent: 0, attempted: 0, configured: true });
   }
 
-  const subject = process.env.VAPID_SUBJECT || "mailto:rings@selah.app";
-  setVapidDetails(subject, publicKey, privateKey);
+  const subject = normalizeVapidSubject(process.env.VAPID_SUBJECT);
+  try {
+    setVapidDetails(subject, publicKey, privateKey);
+  } catch (err) {
+    console.error("[rings/notify] Invalid VAPID configuration:", err);
+    return Response.json(
+      { sent: 0, attempted: subs.length, configured: false },
+      { status: 200 }
+    );
+  }
 
   const senderFirst =
     senderProfile?.display_name?.split(" ")[0] || "A Circle friend";
@@ -94,9 +103,19 @@ export async function POST(request: Request) {
   const staleEndpoints: string[] = [];
   results.forEach((result, idx) => {
     if (result.status === "rejected") {
-      const reason = result.reason as { statusCode?: number } | null;
+      const reason = result.reason as {
+        statusCode?: number;
+        body?: string;
+        message?: string;
+      } | null;
       if (reason && (reason.statusCode === 410 || reason.statusCode === 404)) {
         staleEndpoints.push(subs[idx].endpoint);
+      } else {
+        console.error("[rings/notify] sendNotification failed:", {
+          statusCode: reason?.statusCode,
+          message: reason?.message,
+          body: reason?.body,
+        });
       }
     }
   });
