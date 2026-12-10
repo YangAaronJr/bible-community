@@ -21,19 +21,23 @@ create index if not exists idx_verse_highlights_user_updated
 
 alter table public.verse_highlights enable row level security;
 
+drop policy if exists "Users can view their own verse highlights" on public.verse_highlights;
 create policy "Users can view their own verse highlights"
   on public.verse_highlights for select
   using (auth.uid() = user_id);
 
+drop policy if exists "Users can insert their own verse highlights" on public.verse_highlights;
 create policy "Users can insert their own verse highlights"
   on public.verse_highlights for insert
   with check (auth.uid() = user_id);
 
+drop policy if exists "Users can update their own verse highlights" on public.verse_highlights;
 create policy "Users can update their own verse highlights"
   on public.verse_highlights for update
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
+drop policy if exists "Users can delete their own verse highlights" on public.verse_highlights;
 create policy "Users can delete their own verse highlights"
   on public.verse_highlights for delete
   using (auth.uid() = user_id);
@@ -57,19 +61,23 @@ create index if not exists idx_verse_bookmarks_user_book_chapter
 
 alter table public.verse_bookmarks enable row level security;
 
+drop policy if exists "Users can view their own verse bookmarks" on public.verse_bookmarks;
 create policy "Users can view their own verse bookmarks"
   on public.verse_bookmarks for select
   using (auth.uid() = user_id);
 
+drop policy if exists "Users can insert their own verse bookmarks" on public.verse_bookmarks;
 create policy "Users can insert their own verse bookmarks"
   on public.verse_bookmarks for insert
   with check (auth.uid() = user_id);
 
+drop policy if exists "Users can update their own verse bookmarks" on public.verse_bookmarks;
 create policy "Users can update their own verse bookmarks"
   on public.verse_bookmarks for update
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
 
+drop policy if exists "Users can delete their own verse bookmarks" on public.verse_bookmarks;
 create policy "Users can delete their own verse bookmarks"
   on public.verse_bookmarks for delete
   using (auth.uid() = user_id);
