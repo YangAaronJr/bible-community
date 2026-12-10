@@ -4,33 +4,25 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  BookOpen,
   ChevronLeft,
-  FileText,
-  Heart,
   Loader2,
-  Menu,
-  MessageSquare,
   Settings,
-  Users,
-  X,
 } from "lucide-react";
 import { getInitials } from "@/components/ui/Navbar";
 import QuietPageHeader, {
   ThemeSettingsCluster,
 } from "@/components/ui/QuietPageHeader";
-import { OliveBranchMark } from "@/components/ui/MinimalIllustrations";
-import { getSharedPlanTitle } from "@/lib/plans/reading-plans";
 import { createClient } from "@/lib/supabase/client";
 import type { CircleInfo, CircleMemberProfile } from "@/lib/types/circle";
 import CircleDocsView from "@/components/circle/CircleDocsView";
 import CircleFeed from "@/components/circle/CircleFeed";
+import CircleHomeView from "@/components/circle/CircleHomeView";
 import CirclePrayerSection from "@/components/circle/CirclePrayerSection";
 import CircleSettingsView from "@/components/circle/CircleSettingsView";
 
 const RING_HALO_MS = 15 * 60 * 1000;
 
-type CircleSubView = "members" | "chat" | "prayer" | "docs" | "settings";
+type CircleSubView = "home" | "chat" | "prayer" | "docs" | "settings";
 
 function renderAvatar(
   name: string,
@@ -109,8 +101,7 @@ export default function CircleWorkspace({
   );
   const [hasUnreadGroupChat, setHasUnreadGroupChat] = useState(false);
 
-  const [subView, setSubView] = useState<CircleSubView>("members");
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [subView, setSubView] = useState<CircleSubView>("home");
   const [loading, setLoading] = useState(true);
   const memberIdsRef = useRef<Set<string>>(new Set());
 
@@ -399,11 +390,10 @@ export default function CircleWorkspace({
 
   function openSubView(next: CircleSubView) {
     setSubView(next);
-    setMenuOpen(false);
     if (
       activeCircle &&
       userId &&
-      (next === "members" ||
+      (next === "home" ||
         next === "chat" ||
         next === "prayer" ||
         next === "docs")
@@ -465,158 +455,98 @@ export default function CircleWorkspace({
     );
   }
 
-  const sharedPlanTitle = getSharedPlanTitle(activeCircle.shared_plan_id);
-
   const isChatView = subView === "chat";
+  const topTabs: { id: Exclude<CircleSubView, "settings">; label: string }[] = [
+    { id: "home", label: "Home" },
+    { id: "chat", label: "Chat" },
+    { id: "prayer", label: "Prayer" },
+    { id: "docs", label: "Docs" },
+  ];
 
   return (
     <div
       className={
         isChatView
           ? "h-[calc(100dvh-4.5rem)] flex flex-col relative overflow-hidden"
-          : "px-5 py-4 space-y-5 relative"
+          : "px-5 py-4 space-y-4 relative"
       }
     >
-      {/* Circle Header with Left Side Dropdown Menu (☰) — hidden in Group Chat to avoid double header */}
+      {/* Quiet Circle Header + Underline Top Tab Bar — hidden in Group Chat to avoid double header */}
       {!isChatView && (
-        <header
-          className="flex items-center justify-between gap-2 border-b border-[#E6E1D6] relative shrink-0 pt-1 pb-3"
-        >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={() => setMenuOpen((prev) => !prev)}
-            aria-label="Open circle menu"
-            aria-expanded={menuOpen}
-            className="relative w-9 h-9 rounded-xl bg-[#F4F1EA] border border-[#E6E1D6] flex items-center justify-center text-[#1F2937] hover:bg-[#EAE5DA] transition-colors shrink-0 cursor-pointer"
-          >
-            {menuOpen ? (
-              <X className="w-4 h-4" />
-            ) : (
-              <Menu className="w-4 h-4" />
-            )}
-            {hasUnreadGroupChat && (
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#4A6B5D]" />
-            )}
-          </button>
-
-          {renderAvatar(activeCircle.name, activeCircle.avatar_url, 38)}
-
-          <div className="min-w-0">
-            <h1 className="font-editorial text-[20px] leading-tight font-medium text-[#1F2937] tracking-tight truncate">
-              {activeCircle.name}
-            </h1>
-            {sharedPlanTitle ? (
-              <span className="inline-flex items-center gap-1 mt-0.5 px-2 py-0.5 rounded-full bg-[#EBF1EE] border border-[#CFE0D6] text-[10px] font-medium text-[#3D5A4E] max-w-[180px] truncate">
-                <BookOpen className="w-2.5 h-2.5 shrink-0" />
-                <span className="truncate">{sharedPlanTitle}</span>
-              </span>
-            ) : (
-              <p className="text-[11px] text-[#6B7280]">
-                {members.length} of {activeCircle.max_members} members
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          <Link
-            href="/social"
-            aria-label="Back to Social"
-            title="Back to Social"
-            className="inline-flex items-center gap-1 px-2 sm:px-2.5 h-8 rounded-xl bg-[#F4F1EA] hover:bg-[#EAE5DA] border border-[#E6E1D6] text-xs font-medium text-[#4A6B5D] shrink-0 transition-colors"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Social</span>
-          </Link>
-          <ThemeSettingsCluster />
-        </div>
-
-        {/* Side Dropdown Menu */}
-        {menuOpen && (
-          <>
-            <div
-              className="fixed inset-0 z-40"
-              onClick={() => setMenuOpen(false)}
-            />
-            <nav
-              aria-label="Circle navigation"
-              className="absolute left-0 top-12 z-50 w-60 bg-white border border-[#E6E1D6] rounded-2xl shadow-xl p-2 space-y-1 text-xs"
-            >
-              <button
-                type="button"
-                onClick={() => openSubView("members")}
-                className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer ${
-                  subView === "members"
-                    ? "bg-[#EBF1EE] text-[#4A6B5D] font-semibold"
-                    : "text-[#1F2937] hover:bg-[#F4F1EA]"
-                }`}
+        <div className="space-y-2 shrink-0">
+          <header className="flex items-center justify-between gap-2 pt-1">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Link
+                href="/social"
+                aria-label="Back to Social"
+                title="Back to Social"
+                className="w-8 h-8 rounded-xl bg-[#F4F1EA] hover:bg-[#EAE5DA] border border-[#E6E1D6] flex items-center justify-center text-[#4A6B5D] shrink-0 transition-colors"
               >
-                <Users className="w-4 h-4 shrink-0" />
-                <span>Members</span>
-              </button>
+                <ChevronLeft className="w-4 h-4" />
+              </Link>
 
+              {renderAvatar(activeCircle.name, activeCircle.avatar_url, 36)}
+
+              <div className="min-w-0">
+                <h1 className="font-editorial text-[20px] leading-tight font-medium text-[#1F2937] tracking-tight truncate">
+                  {activeCircle.name}
+                </h1>
+                <p className="text-[11px] text-[#6B7280]">
+                  {members.length} of {activeCircle.max_members} members
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => openSubView("chat")}
-                className="w-full text-left px-3 py-2.5 rounded-xl flex items-center justify-between transition-colors cursor-pointer text-[#1F2937] hover:bg-[#F4F1EA]"
-              >
-                <span className="flex items-center gap-2.5">
-                  <MessageSquare className="w-4 h-4 shrink-0" />
-                  <span>Group Chat</span>
-                </span>
-                {hasUnreadGroupChat && (
-                  <span
-                    aria-label="Unread group chat messages"
-                    className="w-2.5 h-2.5 rounded-full bg-[#4A6B5D]"
-                  />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => openSubView("prayer")}
-                className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer ${
-                  subView === "prayer"
-                    ? "bg-[#EBF1EE] text-[#4A6B5D] font-semibold"
-                    : "text-[#1F2937] hover:bg-[#F4F1EA]"
-                }`}
-              >
-                <Heart className="w-4 h-4 shrink-0" />
-                <span>Prayer Requests</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => openSubView("docs")}
-                className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer ${
-                  subView === "docs"
-                    ? "bg-[#EBF1EE] text-[#4A6B5D] font-semibold"
-                    : "text-[#1F2937] hover:bg-[#F4F1EA]"
-                }`}
-              >
-                <FileText className="w-4 h-4 shrink-0" />
-                <span>Shared Docs</span>
-              </button>
-
-              <div className="border-t border-[#E6E1D6] my-1" />
-
-              <button
-                type="button"
-                onClick={() => openSubView("settings")}
-                className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center gap-2.5 transition-colors cursor-pointer ${
+                onClick={() =>
+                  openSubView(subView === "settings" ? "home" : "settings")
+                }
+                aria-label="Circle Settings"
+                title="Circle Settings"
+                className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
                   subView === "settings"
-                    ? "bg-[#EBF1EE] text-[#4A6B5D] font-semibold"
-                    : "text-[#1F2937] hover:bg-[#F4F1EA]"
+                    ? "bg-[#EBF1EE] border-[#CFE0D6] text-[#4A6B5D]"
+                    : "bg-[#F4F1EA] hover:bg-[#EAE5DA] border-[#E6E1D6] text-[#4A6B5D]"
                 }`}
               >
-                <Settings className="w-4 h-4 shrink-0 text-[#4A6B5D]" />
-                <span>Circle Settings</span>
+                <Settings className="w-4 h-4" />
               </button>
-            </nav>
-          </>
-        )}
-        </header>
+              <ThemeSettingsCluster />
+            </div>
+          </header>
+
+          {/* Underline Top Tab Bar (Home · Chat · Prayer · Docs) */}
+          <nav
+            aria-label="Circle sections"
+            className="flex items-center gap-5 border-b border-[#E6E1D6]"
+          >
+            {topTabs.map((tab) => {
+              const active = subView === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => openSubView(tab.id)}
+                  className={`relative py-2.5 text-xs border-b-2 -mb-px transition-colors inline-flex items-center gap-1.5 cursor-pointer ${
+                    active
+                      ? "border-[#4A6B5D] text-[#4A6B5D] font-semibold"
+                      : "border-transparent text-[#6B7280] hover:text-[#1F2937] font-medium"
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.id === "chat" && hasUnreadGroupChat && (
+                    <span
+                      aria-label="Unread group chat messages"
+                      className="w-1.5 h-1.5 rounded-full bg-[#4A6B5D]"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
       )}
 
       {/* Main Circle Sub-View */}
@@ -625,7 +555,7 @@ export default function CircleWorkspace({
           circle={activeCircle}
           members={members}
           currentUserId={userId}
-          onBack={() => openSubView("members")}
+          onBack={() => openSubView("home")}
           onSelectMember={(m) => router.push(`/members/${m.user_id}`)}
           onMessagesUpdated={handleMessagesUpdated}
         />
@@ -641,82 +571,29 @@ export default function CircleWorkspace({
           circle={activeCircle}
           members={members}
           currentUserId={userId}
-          onBack={() => openSubView("members")}
+          onBack={() => openSubView("home")}
         />
       ) : subView === "settings" ? (
         <CircleSettingsView
           circleId={activeCircle.id}
           initialUserId={userId ?? initialUserId}
-          onBack={() => openSubView("members")}
+          onBack={() => openSubView("home")}
           onCircleUpdated={loadCircleRoom}
         />
-      ) : (
-        /* Spacious Avatar-First Constellation Canvas */
-        <section className="space-y-4 pt-1 text-center">
-          <div className="flex items-center justify-between px-1">
-            <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#6B7280]">
-              Circle Members · {members.length} of {activeCircle.max_members}
-            </span>
-            <button
-              type="button"
-              onClick={() => openSubView("chat")}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4A6B5D] hover:opacity-80 cursor-pointer"
-            >
-              <span>Group Chat</span>
-              {hasUnreadGroupChat && (
-                <span className="w-2 h-2 rounded-full bg-[#4A6B5D]" />
-              )}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-5 sm:gap-6 py-2">
-            {members.map((member, index) => {
-              const sharedToday = sharedTodayIds.has(member.user_id);
-              const hasRingHalo = ringHaloMap.has(member.user_id);
-
-              return (
-                <Link
-                  key={member.user_id}
-                  href={`/members/${member.user_id}`}
-                  className={`py-2 px-2 flex flex-col items-center gap-2.5 transition-transform group ${
-                    index % 2 === 1 ? "sm:translate-y-2" : ""
-                  }`}
-                >
-                  <div className="relative">
-                    {hasRingHalo && (
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute -inset-1.5 rounded-full bg-[#7C9A82]/20 ring-2 ring-[#7C9A82]/55 shadow-[0_0_12px_rgba(124,154,130,0.35)]"
-                      />
-                    )}
-                    <div
-                      className={`relative rounded-full p-0.5 transition-transform group-hover:scale-105 ${
-                        sharedToday
-                          ? "ring-2 ring-[#4A6B5D]"
-                          : "ring-1 ring-[#E6E1D6]"
-                      }`}
-                    >
-                      {renderAvatar(member.display_name, member.avatar_url, 68)}
-                    </div>
-                    {sharedToday && (
-                      <span
-                        className="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-[#4A6B5D] border-2 border-[#FAF9F6] dark:border-[#141413]"
-                        title="Shared reflection today"
-                      />
-                    )}
-                  </div>
-
-                  <span className="text-xs font-semibold text-[#1F2937] truncate w-full">
-                    {member.display_name}
-                  </span>
-                </Link>
-              );
-            })}
-          </div>
-
-          <OliveBranchMark className="w-6 h-6 text-[#4A6B5D]/60 mx-auto pt-1" />
-        </section>
-      )}
+      ) : userId ? (
+        <CircleHomeView
+          circle={activeCircle}
+          members={members}
+          currentUserId={userId}
+          sharedTodayIds={sharedTodayIds}
+          ringHaloMap={ringHaloMap}
+          hasUnreadGroupChat={hasUnreadGroupChat}
+          onOpenChat={() => openSubView("chat")}
+          onOpenPrayer={() => openSubView("prayer")}
+          onOpenDocs={() => openSubView("docs")}
+          onOpenSettings={() => openSubView("settings")}
+        />
+      ) : null}
     </div>
   );
 }
