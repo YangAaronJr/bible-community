@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildSeededChapterRows,
+  computePlanProgress,
+  groupPlanProgressByKey,
+  makePlanKey,
+} from "@/lib/plans/plan-lifecycle";
+import { chapterKey, type ChapterRef } from "@/lib/plans/reading-plans";
+
+const JOHN_3: ChapterRef[] = [
+  { book: "John", chapter: 1 },
+  { book: "John", chapter: 2 },
+  { book: "John", chapter: 3 },
+];
+
+describe("plan-lifecycle helpers", () => {
+  it("builds consistent plan keys for preset, custom, and circle plans", () => {
+    expect(makePlanKey("preset", "nt-90")).toBe("preset:nt-90");
+    expect(makePlanKey("custom", "abc-123")).toBe("custom:abc-123");
+    expect(makePlanKey("circle", "cir-9")).toBe("circle:cir-9");
+  });
+
+  it("computes per-plan progress and detects 100% completion", () => {
+    const partial = computePlanProgress(
+      JOHN_3,
+      new Set([chapterKey("John", 1)])
+    );
+    expect(partial).toEqual({
+      completed: 1,
+      total: 3,
+      pct: 33,
+      isComplete: false,
+    });
+
+    const full = computePlanProgress(
+      JOHN_3,
+      new Set([
+        chapterKey("John", 1),
+        chapterKey("John", 2),
+        chapterKey("John", 3),
+      ])
+    );
+    expect(full).toEqual({
+      completed: 3,
+      total: 3,
+      pct: 100,
+      isComplete: true,
+    });
+  });
+
+  it("seeds only overlapping previously read chapters without duplicates", () => {
+    const lifetime = new Set([
+      chapterKey("John", 1),
+      chapterKey("John", 3),
+      chapterKey("Romans", 8),
+    ]);
+    const rows = buildSeededChapterRows(
+      "user-1",
+      "custom:p1",
+      [...JOHN_3, { book: "John", chapter: 1 }],
+      lifetime,
+      "2026-12-10T18:00:00.000Z"
+    );
+
+    expect(rows).toEqual([
+      {
+        user_id: "user-1",
+        plan_key: "custom:p1",
+        book: "John",
+        chapter: 1,
+        completed_at: "2026-12-10T18:00:00.000Z",
+      },
+      {
+        user_id: "user-1",
+        plan_key: "custom:p1",
+        book: "John",
+        chapter: 3,
+        completed_at: "2026-12-10T18:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("groups plan_chapter_progress rows by plan_key", () => {
+    const grouped = groupPlanProgressByKey([
+      { plan_key: "preset:nt-90", book: "Matthew", chapter: 1 },
+      { plan_key: "preset:nt-90", book: "Matthew", chapter: 2 },
+      { plan_key: "circle:c1", book: "John", chapter: 1 },
+    ]);
+
+    expect(grouped.get("preset:nt-90")?.size).toBe(2);
+    expect(grouped.get("circle:c1")?.has(chapterKey("John", 1))).toBe(true);
+    expect(grouped.get("custom:none")).toBeUndefined();
+  });
+});

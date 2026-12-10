@@ -17,6 +17,7 @@ export type Database = {
           display_name: string;
           avatar_url: string | null;
           active_plan_id: "nt-90" | "gospels-psalms" | null;
+          plan_resting: boolean;
           onboarding_completed_at: string | null;
           created_at: string;
         };
@@ -25,6 +26,7 @@ export type Database = {
           display_name: string;
           avatar_url?: string | null;
           active_plan_id?: "nt-90" | "gospels-psalms" | null;
+          plan_resting?: boolean;
           onboarding_completed_at?: string | null;
           created_at?: string;
         };
@@ -33,6 +35,7 @@ export type Database = {
           display_name?: string;
           avatar_url?: string | null;
           active_plan_id?: "nt-90" | "gospels-psalms" | null;
+          plan_resting?: boolean;
           onboarding_completed_at?: string | null;
           created_at?: string;
         };
@@ -656,6 +659,60 @@ export type Database = {
           verse_start?: number;
           verse_end?: number;
           created_at?: string;
+        };
+        Relationships: [];
+      };
+      plan_chapter_progress: {
+        Row: {
+          id: string;
+          user_id: string;
+          plan_key: string;
+          book: string;
+          chapter: number;
+          completed_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          plan_key: string;
+          book: string;
+          chapter: number;
+          completed_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          plan_key?: string;
+          book?: string;
+          chapter?: number;
+          completed_at?: string;
+        };
+        Relationships: [];
+      };
+      plan_completions: {
+        Row: {
+          id: string;
+          user_id: string;
+          plan_key: string;
+          plan_title: string;
+          total_chapters: number;
+          completed_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          plan_key: string;
+          plan_title: string;
+          total_chapters: number;
+          completed_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          plan_key?: string;
+          plan_title?: string;
+          total_chapters?: number;
+          completed_at?: string;
         };
         Relationships: [];
       };
