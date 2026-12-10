@@ -41,6 +41,7 @@ interface VerseNotesDrawerProps {
   book: string;
   chapter: number;
   verse: number;
+  initialVerseEnd?: number;
   maxVerse: number;
   verseText: string;
   circles: CircleOption[];
@@ -55,6 +56,7 @@ export default function VerseNotesDrawer({
   book,
   chapter,
   verse,
+  initialVerseEnd,
   maxVerse,
   verseText,
   circles,
@@ -64,7 +66,10 @@ export default function VerseNotesDrawer({
   onClose,
   onNoteChanged,
 }: VerseNotesDrawerProps) {
-  const [verseEnd, setVerseEnd] = useState<number>(verse);
+  const isRangePreset = Boolean(initialVerseEnd && initialVerseEnd > verse);
+  const [verseEnd, setVerseEnd] = useState<number>(
+    initialVerseEnd ? Math.max(verse, Math.min(maxVerse, initialVerseEnd)) : verse
+  );
   const [content, setContent] = useState("");
   const [destination, setDestination] =
     useState<ReflectionVisibility>("private");
@@ -82,7 +87,7 @@ export default function VerseNotesDrawer({
   const circleNameById = new Map(circles.map((c) => [c.id, c.name]));
 
   const matchingNotes = notes.filter(
-    (n) => n.verse_start <= verse && n.verse_end >= verse
+    (n) => n.verse_start <= verseEnd && n.verse_end >= verse
   );
 
   function handleSelectDestination(next: ReflectionVisibility) {
@@ -229,6 +234,7 @@ export default function VerseNotesDrawer({
             </span>
             <h3 className="text-lg font-editorial font-semibold text-[#1F2937]">
               {book} {chapter}:{verse}
+              {verseEnd > verse ? `–${verseEnd}` : ""}
             </h3>
           </div>
           <button
@@ -338,23 +344,25 @@ export default function VerseNotesDrawer({
                 Share Reflection ({book} {chapter}:{verse}
                 {verseEnd > verse ? `–${verseEnd}` : ""})
               </span>
-              <label className="flex items-center gap-1.5">
-                <span>Through v.</span>
-                <select
-                  value={verseEnd}
-                  onChange={(e) => setVerseEnd(Number(e.target.value))}
-                  className="border border-[#E6E1D6] rounded-lg px-1.5 py-0.5 bg-[#FAF9F6] text-[#1F2937]"
-                >
-                  {Array.from(
-                    { length: maxVerse - verse + 1 },
-                    (_, i) => verse + i
-                  ).map((v) => (
-                    <option key={v} value={v}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {!isRangePreset && (
+                <label className="flex items-center gap-1.5">
+                  <span>Through v.</span>
+                  <select
+                    value={verseEnd}
+                    onChange={(e) => setVerseEnd(Number(e.target.value))}
+                    className="border border-[#E6E1D6] rounded-lg px-1.5 py-0.5 bg-[#FAF9F6] text-[#1F2937]"
+                  >
+                    {Array.from(
+                      { length: maxVerse - verse + 1 },
+                      (_, i) => verse + i
+                    ).map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
 
             <textarea
