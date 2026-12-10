@@ -1,8 +1,9 @@
 "use client";
 
-import { Suspense, useEffect, useState, useCallback, useRef } from "react";
+import { Suspense, useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
+  Bookmark,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -15,6 +16,10 @@ import { ThemeSettingsCluster } from "@/components/ui/QuietPageHeader";
 import VerseNotesDrawer, {
   type EnrichedVerseNote,
 } from "@/components/reader/VerseNotesDrawer";
+import VerseActionTray from "@/components/reader/VerseActionTray";
+import ReaderBookmarksSheet, {
+  type SavedBookmarkRow,
+} from "@/components/reader/ReaderBookmarksSheet";
 import ReaderSelectorSheet, {
   type ReaderSelectorType,
 } from "@/components/reader/ReaderSelectorSheet";
@@ -27,6 +32,11 @@ import {
   type BibleTranslationId,
   type BibleVerse,
 } from "@/lib/bible/bible-api";
+import {
+  getHighlightSpec,
+  getSelectionRange,
+} from "@/lib/bible/verse-actions";
+import type { HighlightColor } from "@/lib/types/database";
 import { BIBLE_BOOKS } from "@/lib/plans/reading-plans";
 import { usePinchFontSize } from "@/lib/hooks/usePinchFontSize";
 import { createClient } from "@/lib/supabase/client";
@@ -162,11 +172,16 @@ function ReaderContent() {
     }
   };
 
-  // User, Circles & Notes
+  // User, Circles, Notes, Highlights & Bookmarks
   const [userId, setUserId] = useState<string | null>(null);
   const [circles, setCircles] = useState<CircleSummary[]>([]);
   const [activeCircleId, setActiveCircleId] = useState<string | null>(null);
   const [notes, setNotes] = useState<EnrichedVerseNote[]>([]);
+  const [highlightsByVerse, setHighlightsByVerse] = useState<
+    Record<number, HighlightColor>
+  >({});
+  const [bookmarks, setBookmarks] = useState<SavedBookmarkRow[]>([]);
+  const [bookmarksOpen, setBookmarksOpen] = useState(false);
 
   // Completion status
   const [completionState, setCompletionState] = useState<{
@@ -175,8 +190,21 @@ function ReaderContent() {
   }>({ completed: false, physical: false });
   const [savingCompletion, setSavingCompletion] = useState(false);
 
-  // Selected verse for Drawer & active selector sheet
-  const [selectedVerse, setSelectedVerse] = useState<BibleVerse | null>(null);
+  // Multi-verse selection (YouVersion-style), Reflect drawer & selector sheet
+  const [selectedVerseNumbers, setSelectedVerseNumbers] = useState<number[]>(
+    []
+  );
+  const [reflectTarget, setReflectTarget] = useState<{
+    start: number;
+    end: number;
+    verseText: string;
+  } | null>(null);
+  const [savingHighlight, setSavingHighlight] = useState(false);
+  const [savingBookmark, setSavingBookmark] = useState(false);
+  const [focusVerse, setFocusVerse] = useState<number | null>(() => {
+    const raw = Number(searchParams.get("verse"));
+    return Number.isInteger(raw) && raw >= 1 ? raw : null;
+  });
   const [openSelector, setOpenSelector] = useState<ReaderSelectorType | null>(
     null
   );
@@ -209,6 +237,10 @@ function ReaderContent() {
         setChapter(clampChapter(resolvedBook, Number(rawChapterParam)));
       } else if (hasValidBook && qBook) {
         setChapter((prev) => clampChapter(qBook, prev));
+      }
+      const rawVerseParam = Number(searchParams.get("verse"));
+      if (Number.isInteger(rawVerseParam) && rawVerseParam >= 1) {
+        setFocusVerse(rawVerseParam);
       }
     });
     return () => {
@@ -253,6 +285,30 @@ function ReaderContent() {
     };
   }, [book, chapter, translation, translationReady]);
 
+  // Smoothly scroll to ?verse=N once chapter text finishes loading
+  useEffect(() => {
+    if (loadingText || !focusVerse || verses.length === 0) return;
+    const targetEl = document.querySelector<HTMLElement>(
+      `[data-verse="${focusVerse}"]`
+    );
+    if (targetEl) {
+      targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    const timer = setTimeout(() => setFocusVerse(null), 2200);
+    return () => clearTimeout(timer);
+  }, [loadingText, focusVerse, verses]);
+
+  // Load user's saved bookmarks
+  const loadBookmarks = useCallback(async (uid: string) => {
+    const supabase = createClient();
+    const { data } = await supabase
+      .from("verse_bookmarks")
+      .select("id, book, chapter, verse_start, verse_end, created_at")
+      .eq("user_id", uid)
+      .order("created_at", { ascending: false });
+    setBookmarks(data || []);
+  }, []);
+
   // Load user & circles
   useEffect(() => {
     let cancelled = false;
@@ -263,6 +319,7 @@ function ReaderContent() {
       } = await supabase.auth.getUser();
       if (cancelled || !user) return;
       setUserId(user.id);
+      void loadBookmarks(user.id);
 
       const { data: memberships } = await supabase
         .from("circle_members")
@@ -291,25 +348,39 @@ function ReaderContent() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadBookmarks]);
 
-  // Load chapter completion state + circle verse notes
+  // Load chapter completion state, private highlights + circle verse notes
   const loadChapterMetadata = useCallback(async () => {
     if (!userId) return;
     const supabase = createClient();
 
-    const { data: prog } = await supabase
-      .from("reading_progress")
-      .select("read_in_physical_bible")
-      .eq("user_id", userId)
-      .eq("book", book)
-      .eq("chapter", chapter)
-      .maybeSingle();
+    const [{ data: prog }, { data: highlightRows }] = await Promise.all([
+      supabase
+        .from("reading_progress")
+        .select("read_in_physical_bible")
+        .eq("user_id", userId)
+        .eq("book", book)
+        .eq("chapter", chapter)
+        .maybeSingle(),
+      supabase
+        .from("verse_highlights")
+        .select("verse, color")
+        .eq("user_id", userId)
+        .eq("book", book)
+        .eq("chapter", chapter),
+    ]);
 
     setCompletionState({
       completed: Boolean(prog),
       physical: Boolean(prog?.read_in_physical_bible),
     });
+
+    const nextHighlights: Record<number, HighlightColor> = {};
+    for (const row of highlightRows || []) {
+      nextHighlights[row.verse] = row.color;
+    }
+    setHighlightsByVerse(nextHighlights);
 
     const { data: rawNotes } = await supabase
       .from("verse_notes")
@@ -339,7 +410,9 @@ function ReaderContent() {
       rawNotes.map((n) => ({
         ...n,
         visibility:
-          n.visibility === "friends" || n.visibility === "circles"
+          n.visibility === "friends" ||
+          n.visibility === "circles" ||
+          n.visibility === "friends_and_circles"
             ? n.visibility
             : "private",
         target_circle_ids: Array.isArray(n.target_circle_ids)
@@ -360,14 +433,207 @@ function ReaderContent() {
     };
   }, [loadChapterMetadata]);
 
-  function navigateTo(nextBook: string, nextChapter: number) {
+  function navigateTo(
+    nextBook: string,
+    nextChapter: number,
+    targetVerse?: number
+  ) {
     setBook(nextBook);
     setChapter(nextChapter);
-    setSelectedVerse(null);
+    setSelectedVerseNumbers([]);
+    setReflectTarget(null);
+    if (targetVerse && targetVerse >= 1) {
+      setFocusVerse(targetVerse);
+    }
+    const verseParam =
+      targetVerse && targetVerse >= 1 ? `&verse=${targetVerse}` : "";
     router.replace(
-      `/reader?book=${encodeURIComponent(nextBook)}&chapter=${nextChapter}`,
+      `/reader?book=${encodeURIComponent(nextBook)}&chapter=${nextChapter}${verseParam}`,
       { scroll: false }
     );
+  }
+
+  const toggleVerseSelection = useCallback((verseNum: number) => {
+    setSelectedVerseNumbers((prev) =>
+      prev.includes(verseNum)
+        ? prev.filter((n) => n !== verseNum)
+        : [...prev, verseNum].sort((a, b) => a - b)
+    );
+  }, []);
+
+  const selectedVerses = useMemo(() => {
+    if (selectedVerseNumbers.length === 0) return [];
+    const set = new Set(selectedVerseNumbers);
+    return verses.filter((v) => set.has(v.verse));
+  }, [selectedVerseNumbers, verses]);
+
+  const selectionRange = useMemo(
+    () => getSelectionRange(selectedVerseNumbers),
+    [selectedVerseNumbers]
+  );
+
+  const activeHighlightColor = useMemo<HighlightColor | null>(() => {
+    if (selectedVerseNumbers.length === 0) return null;
+    const first = highlightsByVerse[selectedVerseNumbers[0]];
+    if (!first) return null;
+    return selectedVerseNumbers.every((n) => highlightsByVerse[n] === first)
+      ? first
+      : null;
+  }, [highlightsByVerse, selectedVerseNumbers]);
+
+  const hasAnyHighlight = useMemo(
+    () => selectedVerseNumbers.some((n) => Boolean(highlightsByVerse[n])),
+    [highlightsByVerse, selectedVerseNumbers]
+  );
+
+  const matchingBookmark = useMemo(() => {
+    if (!selectionRange) return null;
+    return (
+      bookmarks.find(
+        (b) =>
+          b.book === book &&
+          b.chapter === chapter &&
+          b.verse_start === selectionRange.start &&
+          b.verse_end === selectionRange.end
+      ) ?? null
+    );
+  }, [bookmarks, book, chapter, selectionRange]);
+
+  const bookmarkedVerseSet = useMemo(() => {
+    const set = new Set<number>();
+    for (const bm of bookmarks) {
+      if (bm.book === book && bm.chapter === chapter) {
+        for (let v = bm.verse_start; v <= bm.verse_end; v++) {
+          set.add(v);
+        }
+      }
+    }
+    return set;
+  }, [bookmarks, book, chapter]);
+
+  async function handleApplyHighlight(color: HighlightColor | null) {
+    if (!userId || selectedVerseNumbers.length === 0) return;
+    setSavingHighlight(true);
+    const supabase = createClient();
+    const targetNums = [...selectedVerseNumbers];
+
+    try {
+      if (color === null) {
+        const { error } = await supabase
+          .from("verse_highlights")
+          .delete()
+          .eq("user_id", userId)
+          .eq("book", book)
+          .eq("chapter", chapter)
+          .in("verse", targetNums);
+
+        if (!error) {
+          setHighlightsByVerse((prev) => {
+            const next = { ...prev };
+            for (const n of targetNums) delete next[n];
+            return next;
+          });
+          setSelectedVerseNumbers([]);
+        }
+      } else {
+        const now = new Date().toISOString();
+        const rows = targetNums.map((verseNum) => ({
+          user_id: userId,
+          book,
+          chapter,
+          verse: verseNum,
+          color,
+          updated_at: now,
+        }));
+        const { error } = await supabase
+          .from("verse_highlights")
+          .upsert(rows, { onConflict: "user_id,book,chapter,verse" });
+
+        if (!error) {
+          setHighlightsByVerse((prev) => {
+            const next = { ...prev };
+            for (const n of targetNums) next[n] = color;
+            return next;
+          });
+          setSelectedVerseNumbers([]);
+        }
+      }
+    } finally {
+      setSavingHighlight(false);
+    }
+  }
+
+  async function handleToggleBookmark() {
+    if (!userId || !selectionRange) return;
+    setSavingBookmark(true);
+    const supabase = createClient();
+
+    try {
+      if (matchingBookmark) {
+        const { error } = await supabase
+          .from("verse_bookmarks")
+          .delete()
+          .eq("id", matchingBookmark.id);
+        if (!error) {
+          setBookmarks((prev) =>
+            prev.filter((b) => b.id !== matchingBookmark.id)
+          );
+        }
+      } else {
+        const { data, error } = await supabase
+          .from("verse_bookmarks")
+          .upsert(
+            {
+              user_id: userId,
+              book,
+              chapter,
+              verse_start: selectionRange.start,
+              verse_end: selectionRange.end,
+            },
+            { onConflict: "user_id,book,chapter,verse_start,verse_end" }
+          )
+          .select("id, book, chapter, verse_start, verse_end, created_at")
+          .single();
+
+        if (!error && data) {
+          setBookmarks((prev) => [
+            data,
+            ...prev.filter((b) => b.id !== data.id),
+          ]);
+        }
+      }
+    } finally {
+      setSavingBookmark(false);
+    }
+  }
+
+  async function handleDeleteBookmark(bookmarkId: string) {
+    if (!userId) return;
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("verse_bookmarks")
+      .delete()
+      .eq("id", bookmarkId);
+    if (!error) {
+      setBookmarks((prev) => prev.filter((b) => b.id !== bookmarkId));
+    }
+  }
+
+  function handleOpenReflectForRange(start: number, end: number) {
+    const passageVerses = verses.filter(
+      (v) => v.verse >= start && v.verse <= end
+    );
+    const combinedText = passageVerses
+      .map((v) => v.text.trim())
+      .filter(Boolean)
+      .join(" ");
+    setReflectTarget({ start, end, verseText: combinedText });
+    setSelectedVerseNumbers([]);
+  }
+
+  function handleOpenReflectFromSelection() {
+    if (!selectionRange) return;
+    handleOpenReflectForRange(selectionRange.start, selectionRange.end);
   }
 
   async function handleComplete(physicalBible: boolean) {
@@ -499,6 +765,21 @@ function ReaderContent() {
           </span>
           <ChevronDown className="w-3.5 h-3.5" />
         </button>
+
+        {/* Quick Bookmarks Sheet Trigger */}
+        <button
+          type="button"
+          onClick={() => setBookmarksOpen(true)}
+          aria-label="Open Bookmarks"
+          aria-haspopup="dialog"
+          aria-expanded={bookmarksOpen}
+          className="inline-flex items-center gap-1.5 bg-white border border-[#E6E1D6] hover:bg-[#F4F1EA] rounded-full px-3 py-2 text-xs font-semibold text-[#4A6B5D] shadow-2xs transition-colors cursor-pointer"
+        >
+          <Bookmark className="w-3.5 h-3.5" />
+          {bookmarks.length > 0 && (
+            <span className="text-[11px]">{bookmarks.length}</span>
+          )}
+        </button>
       </div>
 
       {/* Chapter Title Banner */}
@@ -507,7 +788,7 @@ function ReaderContent() {
           {book} {chapter}
         </h1>
         <p className="text-[11px] text-[#6B7280]">
-          {translationName} · Tap any verse to reflect or share
+          {translationName} · Tap any verse to highlight, bookmark, reflect, or copy
         </p>
       </div>
 
@@ -541,26 +822,65 @@ function ReaderContent() {
                   (n) => n.verse_start === v.verse && n.verse_end === v.verse
                 );
                 const hasNotes = verseNotes.length > 0;
+                const isSelected = selectedVerseNumbers.includes(v.verse);
+                const highlightSpec = getHighlightSpec(
+                  highlightsByVerse[v.verse]
+                );
+                const isVerseBookmarked = bookmarkedVerseSet.has(v.verse);
+                const isFocused = focusVerse === v.verse;
 
                 return (
                   <div
                     key={v.verse}
-                    onClick={() => setSelectedVerse(v)}
+                    data-verse={v.verse}
+                    onClick={() => toggleVerseSelection(v.verse)}
                     className={`group rounded-xl px-3 py-1.5 -mx-3 transition-colors cursor-pointer ${
-                      hasNotes
-                        ? "bg-[#EBF1EE]/70 hover:bg-[#EBF1EE] border-l-2 border-[#4A6B5D]"
-                        : "hover:bg-[#FAF9F6]"
+                      highlightSpec
+                        ? highlightSpec.verseBgClass
+                        : hasNotes
+                          ? "bg-[#EBF1EE]/70 hover:bg-[#EBF1EE] border-l-2 border-[#4A6B5D]"
+                          : "hover:bg-[#FAF9F6]"
+                    } ${
+                      highlightSpec && hasNotes
+                        ? "border-l-2 border-[#4A6B5D]"
+                        : ""
+                    } ${
+                      isFocused
+                        ? "ring-2 ring-[#4A6B5D]/50 dark:ring-[#7C9A82]/60"
+                        : ""
                     }`}
                   >
                     <sup className="text-[11px] font-sans font-semibold text-[#4A6B5D] mr-2 select-none">
                       {v.verse}
                     </sup>
-                    <span>{v.text}</span>
+                    <span
+                      className={
+                        isSelected
+                          ? "underline decoration-dotted decoration-2 underline-offset-4 decoration-[#4A6B5D] dark:decoration-[#7C9A82]"
+                          : undefined
+                      }
+                    >
+                      {v.text}
+                    </span>
+                    {isVerseBookmarked && (
+                      <Bookmark
+                        aria-label="Bookmarked verse"
+                        className="inline-block w-3 h-3 ml-1.5 text-[#B47B44] dark:text-[#D49B63] fill-current align-middle"
+                      />
+                    )}
                     {hasNotes && (
-                      <span className="inline-flex items-center gap-1 ml-2 px-2 py-0.5 rounded-full bg-[#EBF1EE] text-[#4A6B5D] font-sans text-[10.5px] font-semibold align-middle">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenReflectForRange(v.verse, v.verse);
+                        }}
+                        aria-label={`View ${verseNotes.length} reflections on verse ${v.verse}`}
+                        className="inline-flex items-center gap-1 ml-2 px-2 py-0.5 rounded-full bg-[#EBF1EE] text-[#4A6B5D] font-sans text-[10.5px] font-semibold align-middle hover:opacity-80 cursor-pointer"
+                      >
                         <MessageSquare className="w-2.5 h-2.5" />
                         {verseNotes.length}
-                      </span>
+                      </button>
                     )}
                   </div>
                 );
@@ -576,27 +896,74 @@ function ReaderContent() {
                       (n) => n.verse_start === v.verse && n.verse_end === v.verse
                     );
                     const isLastInRange = idx === segment.verses.length - 1;
+                    const isSelected = selectedVerseNumbers.includes(v.verse);
+                    const highlightSpec = getHighlightSpec(
+                      highlightsByVerse[v.verse]
+                    );
+                    const isVerseBookmarked = bookmarkedVerseSet.has(v.verse);
+                    const isFocused = focusVerse === v.verse;
+
                     return (
                       <div
                         key={v.verse}
-                        onClick={() => setSelectedVerse(v)}
-                        className="cursor-pointer"
+                        data-verse={v.verse}
+                        onClick={() => toggleVerseSelection(v.verse)}
+                        className={`cursor-pointer rounded-lg px-1.5 py-0.5 -mx-1.5 transition-colors ${
+                          highlightSpec ? highlightSpec.verseBgClass : ""
+                        } ${
+                          isFocused
+                            ? "ring-2 ring-[#4A6B5D]/50 dark:ring-[#7C9A82]/60"
+                            : ""
+                        }`}
                       >
                         <sup className="text-[11px] font-sans font-semibold text-[#4A6B5D] mr-2 select-none">
                           {v.verse}
                         </sup>
-                        <span>{v.text}</span>
+                        <span
+                          className={
+                            isSelected
+                              ? "underline decoration-dotted decoration-2 underline-offset-4 decoration-[#4A6B5D] dark:decoration-[#7C9A82]"
+                              : undefined
+                          }
+                        >
+                          {v.text}
+                        </span>
+                        {isVerseBookmarked && (
+                          <Bookmark
+                            aria-label="Bookmarked verse"
+                            className="inline-block w-3 h-3 ml-1.5 text-[#B47B44] dark:text-[#D49B63] fill-current align-middle"
+                          />
+                        )}
                         {singleNotes.length > 0 && (
-                          <span className="inline-flex items-center gap-1 ml-2 px-2 py-0.5 rounded-full bg-[#EBF1EE] text-[#4A6B5D] font-sans text-[10.5px] font-semibold align-middle">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenReflectForRange(v.verse, v.verse);
+                            }}
+                            aria-label={`View ${singleNotes.length} reflections on verse ${v.verse}`}
+                            className="inline-flex items-center gap-1 ml-2 px-2 py-0.5 rounded-full bg-[#EBF1EE] text-[#4A6B5D] font-sans text-[10.5px] font-semibold align-middle hover:opacity-80 cursor-pointer"
+                          >
                             <MessageSquare className="w-2.5 h-2.5" />
                             {singleNotes.length}
-                          </span>
+                          </button>
                         )}
                         {isLastInRange && segment.rangeNotes.length > 0 && (
-                          <span className="inline-flex items-center gap-1 ml-2 px-2 py-0.5 rounded-full bg-[#EBF1EE] text-[#4A6B5D] font-sans text-[10.5px] font-semibold align-middle">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenReflectForRange(
+                                segment.start,
+                                segment.end
+                              );
+                            }}
+                            aria-label={`View ${segment.rangeNotes.length} reflections on verses ${segment.start} to ${segment.end}`}
+                            className="inline-flex items-center gap-1 ml-2 px-2 py-0.5 rounded-full bg-[#EBF1EE] text-[#4A6B5D] font-sans text-[10.5px] font-semibold align-middle hover:opacity-80 cursor-pointer"
+                          >
                             <MessageSquare className="w-2.5 h-2.5" />
                             {segment.rangeNotes.length}
-                          </span>
+                          </button>
                         )}
                       </div>
                     );
@@ -608,47 +975,48 @@ function ReaderContent() {
         )}
       </article>
 
-      {/* Centered Floating Bottom Bar (Mark Chapter Read / Physical Bible) */}
-      <div className="fixed bottom-20 inset-x-0 z-20 px-4 flex justify-center pointer-events-none">
-        <div className="pointer-events-auto inline-flex items-center gap-2 bg-[#FAF9F6]/95 backdrop-blur-md border border-[#E6E1D6] rounded-full p-1.5 shadow-lg">
-          <button
-            type="button"
-            disabled={savingCompletion}
-            onClick={() => handleComplete(false)}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition-colors cursor-pointer ${
-              completionState.completed && !completionState.physical
-                ? "bg-[#4A6B5D] text-white"
-                : "bg-white hover:bg-[#F4F1EA] text-[#1F2937]"
-            }`}
-          >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>
-              {completionState.completed && !completionState.physical
-                ? "Chapter Read"
-                : "Mark Chapter Read"}
-            </span>
-          </button>
-
-          {/* <button
-            type="button"
-            disabled={savingCompletion}
-            onClick={() => handleComplete(true)}
-            title="Mark chapter as read using your physical Bible"
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition-colors cursor-pointer ${
-              completionState.completed && completionState.physical
-                ? "bg-[#B47B44] text-white"
-                : "bg-[#FBF5EE] hover:bg-[#F6EAD9] text-[#B47B44]"
-            }`}
-          >
-            <BookMarked className="w-3.5 h-3.5" />
-            <span>
-              {completionState.completed && completionState.physical
-                ? "Read (Print)"
-                : "Mark Read (Print)"}
-            </span>
-          </button> */}
+      {/* YouVersion-style Bottom Action Tray when verses are selected */}
+      {selectedVerses.length > 0 ? (
+        <VerseActionTray
+          book={book}
+          chapter={chapter}
+          translationId={translation}
+          selectedVerses={selectedVerses}
+          isSignedIn={Boolean(userId)}
+          activeHighlightColor={activeHighlightColor}
+          hasAnyHighlight={hasAnyHighlight}
+          isBookmarked={Boolean(matchingBookmark)}
+          savingHighlight={savingHighlight}
+          savingBookmark={savingBookmark}
+          onHighlight={handleApplyHighlight}
+          onToggleBookmark={handleToggleBookmark}
+          onOpenReflect={handleOpenReflectFromSelection}
+          onClearSelection={() => setSelectedVerseNumbers([])}
+        />
+      ) : (
+        /* Centered Floating Bottom Bar (Mark Chapter Read) */
+        <div className="fixed bottom-20 inset-x-0 z-20 px-4 flex justify-center pointer-events-none">
+          <div className="pointer-events-auto inline-flex items-center gap-2 bg-[#FAF9F6]/95 backdrop-blur-md border border-[#E6E1D6] rounded-full p-1.5 shadow-lg">
+            <button
+              type="button"
+              disabled={savingCompletion}
+              onClick={() => handleComplete(false)}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+                completionState.completed && !completionState.physical
+                  ? "bg-[#4A6B5D] text-white"
+                  : "bg-white hover:bg-[#F4F1EA] text-[#1F2937]"
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>
+                {completionState.completed && !completionState.physical
+                  ? "Chapter Read"
+                  : "Mark Chapter Read"}
+              </span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Custom Dark-Mode Selector Drawer for Book / Chapter / Version */}
       <ReaderSelectorSheet
@@ -663,19 +1031,33 @@ function ReaderContent() {
         onClose={closeSelector}
       />
 
-      {/* Verse-Anchored Notes Drawer */}
-      {selectedVerse && (
+      {/* Saved Bookmarks Quick Sheet */}
+      <ReaderBookmarksSheet
+        open={bookmarksOpen}
+        isSignedIn={Boolean(userId)}
+        bookmarks={bookmarks}
+        onSelectBookmark={(bm) => {
+          setBookmarksOpen(false);
+          navigateTo(bm.book, bm.chapter, bm.verse_start);
+        }}
+        onDeleteBookmark={handleDeleteBookmark}
+        onClose={() => setBookmarksOpen(false)}
+      />
+
+      {/* Verse-Anchored Reflections Drawer */}
+      {reflectTarget && (
         <VerseNotesDrawer
           book={book}
           chapter={chapter}
-          verse={selectedVerse.verse}
-          maxVerse={verses[verses.length - 1]?.verse || selectedVerse.verse}
-          verseText={selectedVerse.text}
+          verse={reflectTarget.start}
+          initialVerseEnd={reflectTarget.end}
+          maxVerse={verses[verses.length - 1]?.verse || reflectTarget.end}
+          verseText={reflectTarget.verseText}
           circles={circles}
           activeCircleId={activeCircleId}
           currentUserId={userId}
           notes={notes}
-          onClose={() => setSelectedVerse(null)}
+          onClose={() => setReflectTarget(null)}
           onNoteChanged={loadChapterMetadata}
         />
       )}

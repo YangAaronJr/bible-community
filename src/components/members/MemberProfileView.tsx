@@ -57,7 +57,7 @@ interface RecentReflection {
   verse_start: number;
   verse_end: number;
   content: string;
-  visibility: "private" | "friends" | "circles";
+  visibility: "private" | "friends" | "circles" | "friends_and_circles";
   created_at: string;
 }
 
@@ -272,7 +272,9 @@ export default function MemberProfileView({
       (recentNotes || []).map((n) => ({
         ...n,
         visibility:
-          n.visibility === "friends" || n.visibility === "circles"
+          n.visibility === "friends" ||
+          n.visibility === "circles" ||
+          n.visibility === "friends_and_circles"
             ? n.visibility
             : "private",
       }))

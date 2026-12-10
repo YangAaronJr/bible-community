@@ -6,6 +6,8 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
+export type HighlightColor = "amber" | "sage" | "sky" | "rose" | "lavender";
+
 export type Database = {
   public: {
     Tables: {
@@ -169,7 +171,7 @@ export type Database = {
           verse_start: number;
           verse_end: number;
           content: string;
-          visibility: "private" | "friends" | "circles";
+          visibility: "private" | "friends" | "circles" | "friends_and_circles";
           target_circle_ids: string[];
           created_at: string;
         };
@@ -182,7 +184,7 @@ export type Database = {
           verse_start: number;
           verse_end: number;
           content: string;
-          visibility?: "private" | "friends" | "circles";
+          visibility?: "private" | "friends" | "circles" | "friends_and_circles";
           target_circle_ids?: string[];
           created_at?: string;
         };
@@ -195,7 +197,7 @@ export type Database = {
           verse_start?: number;
           verse_end?: number;
           content?: string;
-          visibility?: "private" | "friends" | "circles";
+          visibility?: "private" | "friends" | "circles" | "friends_and_circles";
           target_circle_ids?: string[];
           created_at?: string;
         };
@@ -590,6 +592,69 @@ export type Database = {
           href?: string;
           read_at?: string | null;
           dismissed_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      verse_highlights: {
+        Row: {
+          id: string;
+          user_id: string;
+          book: string;
+          chapter: number;
+          verse: number;
+          color: HighlightColor;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          book: string;
+          chapter: number;
+          verse: number;
+          color: HighlightColor;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          book?: string;
+          chapter?: number;
+          verse?: number;
+          color?: HighlightColor;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      verse_bookmarks: {
+        Row: {
+          id: string;
+          user_id: string;
+          book: string;
+          chapter: number;
+          verse_start: number;
+          verse_end: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          book: string;
+          chapter: number;
+          verse_start: number;
+          verse_end: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          book?: string;
+          chapter?: number;
+          verse_start?: number;
+          verse_end?: number;
           created_at?: string;
         };
         Relationships: [];
