@@ -110,7 +110,6 @@ export default function CircleHomeView({
           "id, user_id, book, chapter, verse_start, verse_end, content, created_at"
         )
         .contains("target_circle_ids", [circle.id])
-        .neq("user_id", currentUserId)
         .gte("created_at", sinceIso)
         .order("created_at", { ascending: false })
         .limit(15),
@@ -120,7 +119,6 @@ export default function CircleHomeView({
         .eq("circle_id", circle.id)
         .is("recipient_id", null)
         .is("parent_id", null)
-        .neq("sender_id", currentUserId)
         .gte("created_at", sinceIso)
         .order("created_at", { ascending: false })
         .limit(30),
@@ -236,7 +234,7 @@ export default function CircleHomeView({
       prayedSet = new Set((respRows || []).map((r) => r.prayer_id));
     }
 
-    // 3. Build calm, deduplicated Updates stream (other members only, 7d, max 12)
+    // 3. Build calm, deduplicated Updates stream (7d, max 12; chat card only when unread)
     const built = buildCircleUpdates({
       currentUserId,
       memberNames: memberMap,
@@ -246,11 +244,18 @@ export default function CircleHomeView({
       verseNotes: verseNoteRows || [],
       chatMessages: chatMsgRows || [],
       docs: docRows || [],
+      includeChat: hasUnreadGroupChat,
     });
 
     setUpdates(built);
     setLoading(false);
-  }, [circle.id, circle.shared_plan_id, currentUserId, members]);
+  }, [
+    circle.id,
+    circle.shared_plan_id,
+    currentUserId,
+    hasUnreadGroupChat,
+    members,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -485,30 +490,36 @@ export default function CircleHomeView({
                       {item.content}
                     </p>
                     <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          handleTogglePray(item.prayerId, item.praying)
-                        }
-                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
-                          item.praying
-                            ? "bg-[#4A6B5D] border-[#4A6B5D] text-white"
-                            : "bg-[#EBF1EE] border-[#CFE0D6] text-[#3D5A4E] hover:bg-[#DDE6E1]"
-                        }`}
-                      >
-                        {item.praying ? (
-                          <>
-                            <Check className="w-3 h-3" />
-                            <span>Praying for {item.authorName}</span>
-                          </>
-                        ) : (
-                          <>
-                            <Heart className="w-3 h-3" />
-                            <span>Pray for {item.authorName}</span>
-                          </>
-                        )}
-                      </button>
+                      {item.authorId === currentUserId ? (
+                        <span className="text-[11px] text-[#6B7280]">
+                          Your prayer request
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            handleTogglePray(item.prayerId, item.praying)
+                          }
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                            item.praying
+                              ? "bg-[#4A6B5D] border-[#4A6B5D] text-white"
+                              : "bg-[#EBF1EE] border-[#CFE0D6] text-[#3D5A4E] hover:bg-[#DDE6E1]"
+                          }`}
+                        >
+                          {item.praying ? (
+                            <>
+                              <Check className="w-3 h-3" />
+                              <span>Praying for {item.authorName}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Heart className="w-3 h-3" />
+                              <span>Pray for {item.authorName}</span>
+                            </>
+                          )}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={onOpenPrayer}
@@ -567,7 +578,12 @@ export default function CircleHomeView({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={onOpenChat}
+                    onClick={() => {
+                      setUpdates((prev) =>
+                        prev.filter((u) => u.kind !== "chat")
+                      );
+                      onOpenChat();
+                    }}
                     className="w-full text-left bg-white border border-[#E6E1D6] hover:border-[#CFE0D6] rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors cursor-pointer"
                   >
                     <div className="min-w-0 space-y-1">

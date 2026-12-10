@@ -33,7 +33,7 @@ function baseInput(
 }
 
 describe("buildCircleUpdates", () => {
-  it("excludes the current user's own activity and items older than 7 days", () => {
+  it("includes the current user's own activity labeled 'You' and excludes items older than 7 days", () => {
     const items = buildCircleUpdates(
       baseInput({
         prayers: [
@@ -69,7 +69,7 @@ describe("buildCircleUpdates", () => {
             parent_id: null,
             content: "Hello",
             image_url: null,
-            created_at: hoursAgo(1),
+            created_at: hoursAgo(0.5),
           },
         ],
         docs: [
@@ -77,14 +77,25 @@ describe("buildCircleUpdates", () => {
             id: "d-mine",
             title: "My Notes",
             updated_by: "me",
-            updated_at: hoursAgo(1),
+            updated_at: hoursAgo(1.5),
           },
         ],
       })
     );
 
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({
+    expect(items).toHaveLength(4);
+    expect(items[0]).toMatchObject({ kind: "chat", latestSenderName: "You" });
+    expect(items[1]).toMatchObject({
+      kind: "prayer",
+      prayerId: "p-mine",
+      authorName: "You",
+    });
+    expect(items[2]).toMatchObject({
+      kind: "doc",
+      docId: "d-mine",
+      authorName: "You",
+    });
+    expect(items[3]).toMatchObject({
       kind: "prayer",
       prayerId: "p-valid",
       authorName: "Hannah",
@@ -214,5 +225,25 @@ describe("buildCircleUpdates", () => {
     expect(items).toHaveLength(12);
     expect(items[0]).toMatchObject({ kind: "doc", title: "John 14 Notes" });
     expect(items[1]).toMatchObject({ kind: "reflection", id: "reflection-n-0" });
+  });
+
+  it("omits the Group Chat card when includeChat is false (already read)", () => {
+    const items = buildCircleUpdates(
+      baseInput({
+        includeChat: false,
+        chatMessages: [
+          {
+            id: "m1",
+            sender_id: "hannah",
+            parent_id: null,
+            content: "Already read message",
+            image_url: null,
+            created_at: hoursAgo(1),
+          },
+        ],
+      })
+    );
+
+    expect(items).toHaveLength(0);
   });
 });

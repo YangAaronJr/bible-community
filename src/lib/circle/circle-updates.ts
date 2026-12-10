@@ -101,12 +101,15 @@ export interface BuildCircleUpdatesInput {
   nowMs?: number;
   windowMs?: number;
   maxItems?: number;
+  includeChat?: boolean;
 }
 
 function firstNameOf(
   memberNames: ReadonlyMap<string, string>,
-  userId: string
+  userId: string,
+  currentUserId: string
 ): string {
+  if (userId === currentUserId) return "You";
   const full = memberNames.get(userId) || "Circle Friend";
   return full.split(" ")[0] || "Circle Friend";
 }
@@ -130,7 +133,7 @@ function isWithinWindow(iso: string, cutoffMs: number): boolean {
 
 /**
  * Builds a calm, deduplicated, newest-first Circle Updates stream:
- * - Only includes activity from OTHER members (excludes `currentUserId`).
+ * - Includes activity from all Circle members (including `currentUserId`, labeled "You").
  * - Restricted to the trailing 7-day window by default.
  * - Collapses all top-level Group Chat messages into 1 summary card.
  * - Keeps 1 card per updated Shared Doc (latest edit only).
@@ -148,10 +151,9 @@ export function buildCircleUpdates(
 
   const items: CircleUpdateItem[] = [];
 
-  // 1. Active prayers (new requests or recent updates by other members)
+  // 1. Active prayers (new requests or recent updates)
   const latestUpdateByPrayer = new Map<string, RawCirclePrayerUpdate>();
   for (const upd of input.prayerUpdates) {
-    if (upd.user_id === input.currentUserId) continue;
     if (!isWithinWindow(upd.created_at, cutoffMs)) continue;
     const prev = latestUpdateByPrayer.get(upd.prayer_id);
     if (
@@ -168,9 +170,7 @@ export function buildCircleUpdates(
     }
 
     const recentUpdate = latestUpdateByPrayer.get(prayer.id);
-    const createdByOtherInWindow =
-      prayer.user_id !== input.currentUserId &&
-      isWithinWindow(prayer.created_at, cutoffMs);
+    const createdInWindow = isWithinWindow(prayer.created_at, cutoffMs);
 
     if (recentUpdate) {
       items.push({
@@ -178,19 +178,27 @@ export function buildCircleUpdates(
         id: `prayer-${prayer.id}`,
         prayerId: prayer.id,
         authorId: recentUpdate.user_id,
-        authorName: firstNameOf(input.memberNames, recentUpdate.user_id),
+        authorName: firstNameOf(
+          input.memberNames,
+          recentUpdate.user_id,
+          input.currentUserId
+        ),
         content: recentUpdate.content,
         isUpdate: true,
         praying: input.prayedIds.has(prayer.id),
         timestamp: recentUpdate.created_at,
       });
-    } else if (createdByOtherInWindow) {
+    } else if (createdInWindow) {
       items.push({
         kind: "prayer",
         id: `prayer-${prayer.id}`,
         prayerId: prayer.id,
         authorId: prayer.user_id,
-        authorName: firstNameOf(input.memberNames, prayer.user_id),
+        authorName: firstNameOf(
+          input.memberNames,
+          prayer.user_id,
+          input.currentUserId
+        ),
         content: prayer.content,
         isUpdate: false,
         praying: input.prayedIds.has(prayer.id),
@@ -199,15 +207,18 @@ export function buildCircleUpdates(
     }
   }
 
-  // 2. Verse reflections shared to this Circle by other members
+  // 2. Verse reflections shared to this Circle
   for (const note of input.verseNotes) {
-    if (note.user_id === input.currentUserId) continue;
     if (!isWithinWindow(note.created_at, cutoffMs)) continue;
     items.push({
       kind: "reflection",
       id: `reflection-${note.id}`,
       authorId: note.user_id,
-      authorName: firstNameOf(input.memberNames, note.user_id),
+      authorName: firstNameOf(
+        input.memberNames,
+        note.user_id,
+        input.currentUserId
+      ),
       book: note.book,
       chapter: note.chapter,
       verseStart: note.verse_start,
@@ -217,45 +228,52 @@ export function buildCircleUpdates(
     });
   }
 
-  // 3. Top-level Group Chat messages from other members — collapsed into 1 card
-  const eligibleChat = input.chatMessages
-    .filter(
-      (m) =>
-        m.parent_id === null &&
-        m.sender_id !== input.currentUserId &&
-        isWithinWindow(m.created_at, cutoffMs)
-    )
-    .sort(
-      (a, b) =>
-        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    );
+  // 3. Top-level Group Chat messages — collapsed into 1 card (hidden once read)
+  if (input.includeChat !== false) {
+    const eligibleChat = input.chatMessages
+      .filter(
+        (m) => m.parent_id === null && isWithinWindow(m.created_at, cutoffMs)
+      )
+      .sort(
+        (a, b) =>
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
 
-  if (eligibleChat.length > 0) {
-    const latest = eligibleChat[0];
-    const distinctSenders = new Set(eligibleChat.map((m) => m.sender_id));
-    items.push({
-      kind: "chat",
-      id: `chat-${latest.id}`,
-      latestSenderName: firstNameOf(input.memberNames, latest.sender_id),
-      otherParticipantCount: Math.max(0, distinctSenders.size - 1),
-      messageCount: eligibleChat.length,
-      snippet: formatMessageSnippet(latest.content, Boolean(latest.image_url)),
-      timestamp: latest.created_at,
-    });
+    if (eligibleChat.length > 0) {
+      const latest = eligibleChat[0];
+      const distinctSenders = new Set(eligibleChat.map((m) => m.sender_id));
+      items.push({
+        kind: "chat",
+        id: `chat-${latest.id}`,
+        latestSenderName: firstNameOf(
+          input.memberNames,
+          latest.sender_id,
+          input.currentUserId
+        ),
+        otherParticipantCount: Math.max(0, distinctSenders.size - 1),
+        messageCount: eligibleChat.length,
+        snippet: formatMessageSnippet(latest.content, Boolean(latest.image_url)),
+        timestamp: latest.created_at,
+      });
+    }
   }
 
-  // 4. Shared Docs updated by other members (1 card per doc)
+  // 4. Shared Docs updated within window (1 card per doc)
   const seenDocs = new Set<string>();
   for (const doc of input.docs) {
     if (seenDocs.has(doc.id)) continue;
-    if (!doc.updated_by || doc.updated_by === input.currentUserId) continue;
+    if (!doc.updated_by) continue;
     if (!isWithinWindow(doc.updated_at, cutoffMs)) continue;
     seenDocs.add(doc.id);
     items.push({
       kind: "doc",
       id: `doc-${doc.id}`,
       docId: doc.id,
-      authorName: firstNameOf(input.memberNames, doc.updated_by),
+      authorName: firstNameOf(
+        input.memberNames,
+        doc.updated_by,
+        input.currentUserId
+      ),
       title: doc.title || "Untitled Doc",
       timestamp: doc.updated_at,
     });
