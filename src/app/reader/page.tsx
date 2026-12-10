@@ -37,7 +37,8 @@ import {
   getSelectionRange,
 } from "@/lib/bible/verse-actions";
 import type { HighlightColor } from "@/lib/types/database";
-import { BIBLE_BOOKS } from "@/lib/plans/reading-plans";
+import { BIBLE_BOOKS, isPresetPlanId } from "@/lib/plans/reading-plans";
+import { makePlanKey } from "@/lib/plans/plan-lifecycle";
 import { usePinchFontSize } from "@/lib/hooks/usePinchFontSize";
 import { createClient } from "@/lib/supabase/client";
 
@@ -645,28 +646,85 @@ function ReaderContent() {
     const supabase = createClient();
 
     try {
+      const [{ data: activeSched }, { data: profileRow }] = await Promise.all([
+        supabase
+          .from("custom_schedules")
+          .select("id")
+          .eq("user_id", userId)
+          .eq("is_active", true)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabase
+          .from("profiles")
+          .select("active_plan_id, plan_resting")
+          .eq("id", userId)
+          .maybeSingle(),
+      ]);
+
+      const activePlanKeys: string[] = [];
+      if (!profileRow?.plan_resting) {
+        if (activeSched?.id) {
+          activePlanKeys.push(makePlanKey("custom", activeSched.id));
+        } else {
+          const presetId = isPresetPlanId(profileRow?.active_plan_id)
+            ? profileRow.active_plan_id
+            : "nt-90";
+          activePlanKeys.push(makePlanKey("preset", presetId));
+        }
+      }
+      if (activeCircleId) {
+        activePlanKeys.push(makePlanKey("circle", activeCircleId));
+      }
+
       if (
         completionState.completed &&
         completionState.physical === physicalBible
       ) {
-        await supabase
-          .from("reading_progress")
-          .delete()
-          .eq("user_id", userId)
-          .eq("book", book)
-          .eq("chapter", chapter);
+        await Promise.all([
+          supabase
+            .from("reading_progress")
+            .delete()
+            .eq("user_id", userId)
+            .eq("book", book)
+            .eq("chapter", chapter),
+          activePlanKeys.length > 0
+            ? supabase
+                .from("plan_chapter_progress")
+                .delete()
+                .eq("user_id", userId)
+                .in("plan_key", activePlanKeys)
+                .eq("book", book)
+                .eq("chapter", chapter)
+            : Promise.resolve(),
+        ]);
         setCompletionState({ completed: false, physical: false });
       } else {
-        await supabase.from("reading_progress").upsert(
-          {
-            user_id: userId,
-            book,
-            chapter,
-            read_in_physical_bible: physicalBible,
-            completed_at: new Date().toISOString(),
-          },
-          { onConflict: "user_id,book,chapter" }
-        );
+        const nowIso = new Date().toISOString();
+        await Promise.all([
+          supabase.from("reading_progress").upsert(
+            {
+              user_id: userId,
+              book,
+              chapter,
+              read_in_physical_bible: physicalBible,
+              completed_at: nowIso,
+            },
+            { onConflict: "user_id,book,chapter" }
+          ),
+          activePlanKeys.length > 0
+            ? supabase.from("plan_chapter_progress").upsert(
+                activePlanKeys.map((pk) => ({
+                  user_id: userId,
+                  plan_key: pk,
+                  book,
+                  chapter,
+                  completed_at: nowIso,
+                })),
+                { onConflict: "user_id,plan_key,book,chapter" }
+              )
+            : Promise.resolve(),
+        ]);
         setCompletionState({ completed: true, physical: physicalBible });
       }
     } finally {

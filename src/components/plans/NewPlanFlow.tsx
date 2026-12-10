@@ -29,6 +29,7 @@ export interface NewPlanResult {
   books: string[];
   chaptersPerDay: number;
   restDays: number[];
+  countPreviouslyRead?: boolean;
 }
 
 interface NewPlanFlowProps {
@@ -82,6 +83,7 @@ function NewPlanFlowInner({
   const [isCustomPace, setIsCustomPace] = useState(false);
   const [customPaceInput, setCustomPaceInput] = useState("6");
   const [restDays, setRestDays] = useState<number[]>([]);
+  const [countPreviouslyRead, setCountPreviouslyRead] = useState(false);
 
   const [testamentMenuOpen, setTestamentMenuOpen] = useState(false);
   const [groupMenuOpen, setGroupMenuOpen] = useState(false);
@@ -255,6 +257,7 @@ function NewPlanFlowInner({
         books: [],
         chaptersPerDay: selectedPreset.dailyTargetCount,
         restDays: [],
+        countPreviouslyRead,
       });
     } else {
       await onComplete({
@@ -263,6 +266,7 @@ function NewPlanFlowInner({
         books: selectedBooks,
         chaptersPerDay: clampChaptersPerDay(chaptersPerDay),
         restDays,
+        countPreviouslyRead,
       });
     }
   }
@@ -749,6 +753,25 @@ function NewPlanFlowInner({
                   </div>
                 )}
               </div>
+
+              {mode === "personal" && (
+                <label className="flex items-start gap-2.5 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] px-3.5 py-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={countPreviouslyRead}
+                    onChange={(e) => setCountPreviouslyRead(e.target.checked)}
+                    className="mt-0.5 rounded border-[#D4CFC4] text-[#4A6B5D] focus:ring-[#4A6B5D]"
+                  />
+                  <span className="space-y-0.5">
+                    <span className="block text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE]">
+                      Count previously read chapters
+                    </span>
+                    <span className="block text-[11px] text-[#6B7280] dark:text-[#A1A19A]">
+                      Off starts fresh at 0% while keeping your lifetime Journey totals intact.
+                    </span>
+                  </span>
+                </label>
+              )}
             </div>
           )}
         </div>
