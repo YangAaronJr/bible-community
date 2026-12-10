@@ -2,6 +2,12 @@
 
 import { useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
+import {
+  THEME_CHANGE_EVENT,
+  THEME_STORAGE_KEY,
+  applyThemePreference,
+  syncThemeFromStorage,
+} from "@/lib/ui/theme";
 
 function subscribeToDarkMode(onStoreChange: () => void): () => void {
   if (typeof window === "undefined" || typeof document === "undefined") {
@@ -17,28 +23,19 @@ function subscribeToDarkMode(onStoreChange: () => void): () => void {
   });
 
   const handleStorage = (event: StorageEvent) => {
-    if (event.key === "theme_preference" || event.key === null) {
-      try {
-        const pref = localStorage.getItem("theme_preference") || "system";
-        const nextDark =
-          pref === "dark" ||
-          (pref === "system" &&
-            window.matchMedia("(prefers-color-scheme: dark)").matches);
-        document.documentElement.classList.toggle("dark", nextDark);
-      } catch {
-        // Ignore storage read errors
-      }
+    if (event.key === THEME_STORAGE_KEY || event.key === null) {
+      syncThemeFromStorage();
       onStoreChange();
     }
   };
 
   window.addEventListener("storage", handleStorage);
-  window.addEventListener("theme-change", onStoreChange);
+  window.addEventListener(THEME_CHANGE_EVENT, onStoreChange);
 
   return () => {
     observer.disconnect();
     window.removeEventListener("storage", handleStorage);
-    window.removeEventListener("theme-change", onStoreChange);
+    window.removeEventListener(THEME_CHANGE_EVENT, onStoreChange);
   };
 }
 
@@ -63,17 +60,9 @@ export default function ThemeToggleButton({
   );
 
   function toggleDarkMode() {
-    if (typeof window === "undefined" || typeof document === "undefined") {
-      return;
-    }
+    if (typeof document === "undefined") return;
     const nextDark = !document.documentElement.classList.contains("dark");
-    document.documentElement.classList.toggle("dark", nextDark);
-    try {
-      localStorage.setItem("theme_preference", nextDark ? "dark" : "light");
-    } catch {
-      // Ignore storage write errors
-    }
-    window.dispatchEvent(new Event("theme-change"));
+    applyThemePreference(nextDark ? "dark" : "light");
   }
 
   return (

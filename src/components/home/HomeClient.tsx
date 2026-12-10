@@ -141,21 +141,6 @@ function getLatestTimestampMs(...isos: Array<string | null | undefined>): number
   return max;
 }
 
-function gatherPortionChapters(
-  sequence: ChapterRef[],
-  progressMap: Map<string, ProgressEntry>,
-  sessionKeys: Set<string>,
-  targetCount: number
-): ChapterRef[] {
-  const count = Math.max(1, targetCount);
-  const remaining = sequence.filter((c) => {
-    const key = chapterKey(c.book, c.chapter);
-    return !progressMap.has(key) || sessionKeys.has(key);
-  });
-  if (remaining.length > 0) return remaining.slice(0, count);
-  return sequence.length > 0 ? [sequence[0]] : [];
-}
-
 async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
   const supabase = createClient();
   const {
@@ -980,18 +965,18 @@ export default function HomeClient({
     ? []
     : activeCustomSchedule && activeCustomSchedule.schedule_items.length > 0
       ? activeCustomSchedule.schedule_items.flatMap((slot) =>
-          gatherPortionChapters(
+          getNextUnreadChapters(
             resolveTrackSequence(slot.track),
             progressMap,
-            recentlyCompletedKeys,
-            slot.chaptersPerDay || 1
+            slot.chaptersPerDay || 1,
+            recentlyCompletedKeys
           ).map((ch) => ({ ...ch, timeOfDay: slot.timeOfDay }))
         )
-      : gatherPortionChapters(
+      : getNextUnreadChapters(
           activePlan.sequence,
           progressMap,
-          recentlyCompletedKeys,
-          activePlan.dailyTargetCount
+          activePlan.dailyTargetCount,
+          recentlyCompletedKeys
         );
 
   const circleChapters =
