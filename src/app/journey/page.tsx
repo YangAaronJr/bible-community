@@ -7,7 +7,13 @@ import Navbar from "@/components/ui/Navbar";
 import QuietPageHeader from "@/components/ui/QuietPageHeader";
 import WaystoneTrail from "@/components/journey/WaystoneTrail";
 import JourneyNotesView from "@/components/journey/JourneyNotesView";
+import JourneySavedView from "@/components/journey/JourneySavedView";
 import type { PrivateVerseNote } from "@/components/journey/ChapterNotesInline";
+import type { SavedBookmarkRow } from "@/components/reader/ReaderBookmarksSheet";
+import {
+  groupConsecutiveHighlights,
+  type RawHighlightRow,
+} from "@/lib/bible/verse-actions";
 import {
   READING_PLAN_PRESETS,
   chapterKey,
@@ -29,7 +35,7 @@ interface ActiveScheduleRow {
   schedule_items: unknown;
 }
 
-type JourneyTab = "trail" | "notes";
+type JourneyTab = "trail" | "notes" | "saved";
 
 export default function JourneyPage() {
   const router = useRouter();
@@ -37,6 +43,8 @@ export default function JourneyPage() {
   const [activeTab, setActiveTab] = useState<JourneyTab>("trail");
   const [progress, setProgress] = useState<ProgressRow[]>([]);
   const [userNotes, setUserNotes] = useState<PrivateVerseNote[]>([]);
+  const [userBookmarks, setUserBookmarks] = useState<SavedBookmarkRow[]>([]);
+  const [userHighlights, setUserHighlights] = useState<RawHighlightRow[]>([]);
   const [activeSchedule, setActiveSchedule] = useState<ActiveScheduleRow | null>(
     null
   );
@@ -70,8 +78,14 @@ export default function JourneyPage() {
         setSelectedPresetId(savedPlan);
       }
 
-      const [{ data: rows }, { data: notes }, { data: sched }, { data: profileRow }] =
-        await Promise.all([
+      const [
+        { data: rows },
+        { data: notes },
+        { data: sched },
+        { data: profileRow },
+        { data: bookmarkRows },
+        { data: highlightRows },
+      ] = await Promise.all([
           supabase
             .from("reading_progress")
             .select("book, chapter")
@@ -97,6 +111,16 @@ export default function JourneyPage() {
             .select("active_plan_id")
             .eq("id", user.id)
             .maybeSingle(),
+          supabase
+            .from("verse_bookmarks")
+            .select("id, book, chapter, verse_start, verse_end, created_at")
+            .eq("user_id", user.id)
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("verse_highlights")
+            .select("id, book, chapter, verse, color, created_at, updated_at")
+            .eq("user_id", user.id)
+            .order("updated_at", { ascending: false }),
         ]);
 
       if (!active) return;
@@ -117,6 +141,8 @@ export default function JourneyPage() {
 
       setProgress(rows || []);
       setUserNotes(notes || []);
+      setUserBookmarks(bookmarkRows || []);
+      setUserHighlights(highlightRows || []);
       setActiveSchedule(sched ?? null);
       setLoading(false);
     }
@@ -273,6 +299,36 @@ export default function JourneyPage() {
     return keys;
   }, [activeSchedule, selectedPresetId]);
 
+  const savedCount = useMemo(
+    () =>
+      userBookmarks.length + groupConsecutiveHighlights(userHighlights).length,
+    [userBookmarks.length, userHighlights]
+  );
+
+  const handleDeleteBookmark = useCallback(async (bookmarkId: string) => {
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("verse_bookmarks")
+      .delete()
+      .eq("id", bookmarkId);
+    if (!error) {
+      setUserBookmarks((prev) => prev.filter((b) => b.id !== bookmarkId));
+    }
+  }, []);
+
+  const handleDeleteHighlightGroup = useCallback(async (ids: string[]) => {
+    if (ids.length === 0) return;
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("verse_highlights")
+      .delete()
+      .in("id", ids);
+    if (!error) {
+      const idSet = new Set(ids);
+      setUserHighlights((prev) => prev.filter((h) => !idSet.has(h.id)));
+    }
+  }, []);
+
   const headerContent = (
     <div className="pt-4 pb-3 space-y-2.5">
       <QuietPageHeader />
@@ -286,7 +342,7 @@ export default function JourneyPage() {
         </p>
       </div>
 
-      {/* Minimal Trail | Notes Pill Toggle */}
+      {/* Minimal Trail | Notes | Saved Pill Toggle */}
       <div className="flex justify-center pt-0.5">
         <div
           role="tablist"
@@ -298,7 +354,7 @@ export default function JourneyPage() {
             role="tab"
             aria-selected={activeTab === "trail"}
             onClick={() => setActiveTab("trail")}
-            className={`px-4 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+            className={`px-3.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
               activeTab === "trail"
                 ? "bg-[#4A6B5D] dark:bg-[#7C9A82] text-white dark:text-[#141413] shadow-2xs"
                 : "text-[#6B7280] dark:text-[#A3A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE]"
@@ -311,7 +367,7 @@ export default function JourneyPage() {
             role="tab"
             aria-selected={activeTab === "notes"}
             onClick={() => setActiveTab("notes")}
-            className={`px-4 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+            className={`px-3.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
               activeTab === "notes"
                 ? "bg-[#4A6B5D] dark:bg-[#7C9A82] text-white dark:text-[#141413] shadow-2xs"
                 : "text-[#6B7280] dark:text-[#A3A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE]"
@@ -327,6 +383,30 @@ export default function JourneyPage() {
                 }`}
               >
                 {userNotes.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "saved"}
+            onClick={() => setActiveTab("saved")}
+            className={`px-3.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+              activeTab === "saved"
+                ? "bg-[#4A6B5D] dark:bg-[#7C9A82] text-white dark:text-[#141413] shadow-2xs"
+                : "text-[#6B7280] dark:text-[#A3A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE]"
+            }`}
+          >
+            Saved
+            {!loading && savedCount > 0 && (
+              <span
+                className={`ml-1.5 text-[10px] ${
+                  activeTab === "saved"
+                    ? "text-white/80 dark:text-[#141413]/80"
+                    : "text-[#6B7280] dark:text-[#A3A19A]"
+                }`}
+              >
+                {savedCount}
               </span>
             )}
           </button>
@@ -360,12 +440,24 @@ export default function JourneyPage() {
             savingChapterKey={savingChapterKey}
             stickyHeader={headerContent}
           />
-        ) : (
+        ) : activeTab === "notes" ? (
           <>
             <div className="sticky top-0 z-30 -mx-5 px-5 bg-[#FAF9F6]/90 dark:bg-[#141413]/90 backdrop-blur-md border-b border-[#E6E1D6]/70 dark:border-[#2E2E2B]/70">
               {headerContent}
             </div>
             <JourneyNotesView notes={userNotes} />
+          </>
+        ) : (
+          <>
+            <div className="sticky top-0 z-30 -mx-5 px-5 bg-[#FAF9F6]/90 dark:bg-[#141413]/90 backdrop-blur-md border-b border-[#E6E1D6]/70 dark:border-[#2E2E2B]/70">
+              {headerContent}
+            </div>
+            <JourneySavedView
+              bookmarks={userBookmarks}
+              highlights={userHighlights}
+              onDeleteBookmark={handleDeleteBookmark}
+              onDeleteHighlightGroup={handleDeleteHighlightGroup}
+            />
           </>
         )}
       </main>
