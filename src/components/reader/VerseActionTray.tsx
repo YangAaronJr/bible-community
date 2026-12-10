@@ -8,7 +8,6 @@ import {
   Check,
   Copy,
   MessageSquarePlus,
-  Share2,
   X,
 } from "lucide-react";
 import type { BibleVerse } from "@/lib/bible/bible-api";
@@ -53,7 +52,6 @@ export default function VerseActionTray({
   onClearSelection,
 }: VerseActionTrayProps) {
   const [copied, setCopied] = useState(false);
-  const [sharedFeedback, setSharedFeedback] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState(false);
 
   if (selectedVerses.length === 0) return null;
@@ -96,28 +94,6 @@ export default function VerseActionTray({
     if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
-    }
-  }
-
-  async function handleShare() {
-    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-      try {
-        await navigator.share({
-          title: refLabel,
-          text: formattedText,
-        });
-        return;
-      } catch (err) {
-        // Ignore user cancel; fallback to copy for other errors
-        if (err instanceof Error && err.name === "AbortError") {
-          return;
-        }
-      }
-    }
-    const ok = await copyToClipboard(formattedText);
-    if (ok) {
-      setSharedFeedback("Copied to share");
-      setTimeout(() => setSharedFeedback(null), 1800);
     }
   }
 
@@ -213,20 +189,14 @@ export default function VerseActionTray({
               </button>
             )}
           </div>
-
-          {sharedFeedback && (
-            <span className="text-[11px] font-medium text-[#4A6B5D] dark:text-[#7C9A82]">
-              {sharedFeedback}
-            </span>
-          )}
         </div>
 
-        {/* Action Buttons Row: Reflect, Bookmark, Copy, Share */}
-        <div className="grid grid-cols-4 gap-1.5">
+        {/* Action Buttons Row: Reflect, Bookmark, Copy */}
+        <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={onOpenReflect}
-            className="flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-xl bg-white dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2E2E2B] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] text-[#1F2937] dark:text-[#F3F2EE] transition-colors cursor-pointer"
+            className="flex flex-col items-center justify-center gap-1 py-2 px-2 rounded-xl bg-white dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2E2E2B] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] text-[#1F2937] dark:text-[#F3F2EE] transition-colors cursor-pointer"
           >
             <MessageSquarePlus className="w-4 h-4 text-[#4A6B5D] dark:text-[#7C9A82]" />
             <span className="text-[11px] font-medium">Reflect</span>
@@ -237,7 +207,7 @@ export default function VerseActionTray({
             disabled={savingBookmark}
             onClick={handleBookmarkClick}
             aria-pressed={isBookmarked}
-            className={`flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-xl border transition-colors cursor-pointer disabled:opacity-60 ${
+            className={`flex flex-col items-center justify-center gap-1 py-2 px-2 rounded-xl border transition-colors cursor-pointer disabled:opacity-60 ${
               isBookmarked
                 ? "bg-[#EBF1EE] dark:bg-[#212B25] border-[#CFE0D6] dark:border-[#324439] text-[#4A6B5D] dark:text-[#7C9A82]"
                 : "bg-white dark:bg-[#141413] border-[#E6E1D6] dark:border-[#2E2E2B] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] text-[#1F2937] dark:text-[#F3F2EE]"
@@ -258,7 +228,7 @@ export default function VerseActionTray({
           <button
             type="button"
             onClick={handleCopy}
-            className="flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-xl bg-white dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2E2E2B] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] text-[#1F2937] dark:text-[#F3F2EE] transition-colors cursor-pointer"
+            className="flex flex-col items-center justify-center gap-1 py-2 px-2 rounded-xl bg-white dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2E2E2B] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] text-[#1F2937] dark:text-[#F3F2EE] transition-colors cursor-pointer"
           >
             {copied ? (
               <Check className="w-4 h-4 text-[#4A6B5D] dark:text-[#7C9A82]" />
@@ -268,15 +238,6 @@ export default function VerseActionTray({
             <span className="text-[11px] font-medium">
               {copied ? "Copied" : "Copy"}
             </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleShare}
-            className="flex flex-col items-center justify-center gap-1 py-2 px-1.5 rounded-xl bg-white dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2E2E2B] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] text-[#1F2937] dark:text-[#F3F2EE] transition-colors cursor-pointer"
-          >
-            <Share2 className="w-4 h-4 text-[#4A6B5D] dark:text-[#7C9A82]" />
-            <span className="text-[11px] font-medium">Share</span>
           </button>
         </div>
 

@@ -171,7 +171,7 @@ export type Database = {
           verse_start: number;
           verse_end: number;
           content: string;
-          visibility: "private" | "friends" | "circles";
+          visibility: "private" | "friends" | "circles" | "friends_and_circles";
           target_circle_ids: string[];
           created_at: string;
         };
@@ -184,7 +184,7 @@ export type Database = {
           verse_start: number;
           verse_end: number;
           content: string;
-          visibility?: "private" | "friends" | "circles";
+          visibility?: "private" | "friends" | "circles" | "friends_and_circles";
           target_circle_ids?: string[];
           created_at?: string;
         };
@@ -197,7 +197,7 @@ export type Database = {
           verse_start?: number;
           verse_end?: number;
           content?: string;
-          visibility?: "private" | "friends" | "circles";
+          visibility?: "private" | "friends" | "circles" | "friends_and_circles";
           target_circle_ids?: string[];
           created_at?: string;
         };

@@ -410,7 +410,9 @@ function ReaderContent() {
       rawNotes.map((n) => ({
         ...n,
         visibility:
-          n.visibility === "friends" || n.visibility === "circles"
+          n.visibility === "friends" ||
+          n.visibility === "circles" ||
+          n.visibility === "friends_and_circles"
             ? n.visibility
             : "private",
         target_circle_ids: Array.isArray(n.target_circle_ids)
@@ -786,7 +788,7 @@ function ReaderContent() {
           {book} {chapter}
         </h1>
         <p className="text-[11px] text-[#6B7280]">
-          {translationName} · Tap any verse to highlight, bookmark, reflect, or share
+          {translationName} · Tap any verse to highlight, bookmark, reflect, or copy
         </p>
       </div>
 
