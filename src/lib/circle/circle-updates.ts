@@ -56,6 +56,7 @@ export type CircleUpdateItem =
       authorName: string;
       content: string;
       isUpdate: boolean;
+      isAnswered: boolean;
       praying: boolean;
       timestamp: string;
     }
@@ -165,11 +166,35 @@ export function buildCircleUpdates(
   }
 
   for (const prayer of input.prayers) {
-    if (prayer.is_answered || isPrayerExpired(prayer.expires_at, prayer.is_answered, nowDate)) {
+    const recentUpdate = latestUpdateByPrayer.get(prayer.id);
+
+    // Answered prayers surface for 7 days if they have a recent "answered" update
+    if (prayer.is_answered) {
+      if (recentUpdate && recentUpdate.kind === "answered") {
+        items.push({
+          kind: "prayer",
+          id: `prayer-${prayer.id}`,
+          prayerId: prayer.id,
+          authorId: recentUpdate.user_id,
+          authorName: firstNameOf(
+            input.memberNames,
+            recentUpdate.user_id,
+            input.currentUserId
+          ),
+          content: recentUpdate.content || prayer.content,
+          isUpdate: false,
+          isAnswered: true,
+          praying: input.prayedIds.has(prayer.id),
+          timestamp: recentUpdate.created_at,
+        });
+      }
       continue;
     }
 
-    const recentUpdate = latestUpdateByPrayer.get(prayer.id);
+    if (isPrayerExpired(prayer.expires_at, prayer.is_answered, nowDate)) {
+      continue;
+    }
+
     const createdInWindow = isWithinWindow(prayer.created_at, cutoffMs);
 
     if (recentUpdate) {
@@ -185,6 +210,7 @@ export function buildCircleUpdates(
         ),
         content: recentUpdate.content,
         isUpdate: true,
+        isAnswered: false,
         praying: input.prayedIds.has(prayer.id),
         timestamp: recentUpdate.created_at,
       });
@@ -201,6 +227,7 @@ export function buildCircleUpdates(
         ),
         content: prayer.content,
         isUpdate: false,
+        isAnswered: false,
         praying: input.prayedIds.has(prayer.id),
         timestamp: prayer.created_at,
       });

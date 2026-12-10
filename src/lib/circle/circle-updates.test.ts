@@ -144,7 +144,7 @@ describe("buildCircleUpdates", () => {
     });
   });
 
-  it("surfaces recent prayer updates on older active prayers and skips answered/expired prayers", () => {
+  it("surfaces recent prayer updates & answered prayers and skips expired or stale answered prayers", () => {
     const items = buildCircleUpdates(
       baseInput({
         prayers: [
@@ -157,12 +157,20 @@ describe("buildCircleUpdates", () => {
             created_at: daysAgo(12),
           },
           {
-            id: "p-answered",
+            id: "p-answered-stale",
             user_id: "david",
-            content: "Answered",
+            content: "Answered long ago",
             is_answered: true,
             expires_at: null,
-            created_at: hoursAgo(1),
+            created_at: daysAgo(15),
+          },
+          {
+            id: "p-answered-recent",
+            user_id: "david",
+            content: "Job interview",
+            is_answered: true,
+            expires_at: null,
+            created_at: daysAgo(10),
           },
           {
             id: "p-expired",
@@ -181,18 +189,33 @@ describe("buildCircleUpdates", () => {
             content: "Surgery went well!",
             created_at: hoursAgo(1),
           },
+          {
+            prayer_id: "p-answered-recent",
+            user_id: "david",
+            kind: "answered",
+            content: "Got the job!",
+            created_at: hoursAgo(2),
+          },
         ],
         prayedIds: new Set(["p-old-updated"]),
       })
     );
 
-    expect(items).toHaveLength(1);
+    expect(items).toHaveLength(2);
     expect(items[0]).toMatchObject({
       kind: "prayer",
       prayerId: "p-old-updated",
       content: "Surgery went well!",
       isUpdate: true,
+      isAnswered: false,
       praying: true,
+    });
+    expect(items[1]).toMatchObject({
+      kind: "prayer",
+      prayerId: "p-answered-recent",
+      content: "Got the job!",
+      isUpdate: false,
+      isAnswered: true,
     });
   });
 

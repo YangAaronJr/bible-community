@@ -6,6 +6,7 @@ import {
   ArrowRight,
   BookOpen,
   Check,
+  CheckCircle2,
   FileText,
   Heart,
   MessageSquare,
@@ -101,9 +102,8 @@ export default function CircleHomeView({
         .from("prayer_requests")
         .select("id, user_id, content, is_answered, expires_at, created_at")
         .eq("circle_id", circle.id)
-        .eq("is_answered", false)
         .order("created_at", { ascending: false })
-        .limit(25),
+        .limit(30),
       supabase
         .from("verse_notes")
         .select(
@@ -476,9 +476,17 @@ export default function CircleHomeView({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                        <Heart className="w-3.5 h-3.5 text-[#4A6B5D]" />
-                        <span>
-                          {item.isUpdate ? "Prayer Update" : "Prayer Request"}
+                        {item.isAnswered ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#4A6B5D]" />
+                        ) : (
+                          <Heart className="w-3.5 h-3.5 text-[#4A6B5D]" />
+                        )}
+                        <span className={item.isAnswered ? "text-[#4A6B5D]" : undefined}>
+                          {item.isAnswered
+                            ? "Answered Prayer"
+                            : item.isUpdate
+                              ? "Prayer Update"
+                              : "Prayer Request"}
                         </span>
                       </span>
                       <span className="text-[11px] text-[#6B7280]">
@@ -490,7 +498,11 @@ export default function CircleHomeView({
                       {item.content}
                     </p>
                     <div className="flex items-center justify-between gap-2 pt-0.5">
-                      {item.authorId === currentUserId ? (
+                      {item.isAnswered ? (
+                        <span className="text-[11px] text-[#4A6B5D] font-medium">
+                          Give thanks together
+                        </span>
+                      ) : item.authorId === currentUserId ? (
                         <span className="text-[11px] text-[#6B7280]">
                           Your prayer request
                         </span>
