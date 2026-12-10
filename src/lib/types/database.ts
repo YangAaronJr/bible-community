@@ -716,6 +716,72 @@ export type Database = {
         };
         Relationships: [];
       };
+      circle_gatherings: {
+        Row: {
+          id: string;
+          circle_id: string;
+          created_by: string;
+          title: string;
+          starts_at: string;
+          duration_minutes: number;
+          location: string | null;
+          meeting_url: string | null;
+          notes: string | null;
+          recurrence: "none" | "weekly" | "biweekly";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          circle_id: string;
+          created_by: string;
+          title: string;
+          starts_at: string;
+          duration_minutes?: number;
+          location?: string | null;
+          meeting_url?: string | null;
+          notes?: string | null;
+          recurrence?: "none" | "weekly" | "biweekly";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          circle_id?: string;
+          created_by?: string;
+          title?: string;
+          starts_at?: string;
+          duration_minutes?: number;
+          location?: string | null;
+          meeting_url?: string | null;
+          notes?: string | null;
+          recurrence?: "none" | "weekly" | "biweekly";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      circle_gathering_rsvps: {
+        Row: {
+          gathering_id: string;
+          user_id: string;
+          status: "going" | "maybe" | "cant_make_it";
+          updated_at: string;
+        };
+        Insert: {
+          gathering_id: string;
+          user_id: string;
+          status: "going" | "maybe" | "cant_make_it";
+          updated_at?: string;
+        };
+        Update: {
+          gathering_id?: string;
+          user_id?: string;
+          status?: "going" | "maybe" | "cant_make_it";
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
     };
     Views: {
       [_ in never]: never;
