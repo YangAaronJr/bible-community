@@ -9,10 +9,16 @@ import {
   FileText,
   Heart,
   MessageSquare,
+  Sparkles,
 } from "lucide-react";
 import { getInitials } from "@/components/ui/Navbar";
 import { OliveBranchMark } from "@/components/ui/MinimalIllustrations";
-import { isPrayerExpired } from "@/lib/circle/prayer-timeline";
+import {
+  buildCircleUpdates,
+  CIRCLE_UPDATES_WINDOW_MS,
+  type CircleUpdateItem,
+  type RawCirclePrayerUpdate,
+} from "@/lib/circle/circle-updates";
 import {
   chapterKey,
   getNextUnreadChapters,
@@ -24,32 +30,12 @@ import { createClient } from "@/lib/supabase/client";
 import type { CircleInfo, CircleMemberProfile } from "@/lib/types/circle";
 import { formatRelativeAgo } from "@/lib/ui/relative-time";
 
-interface LatestPrayerPreview {
-  id: string;
-  userId: string;
-  authorName: string;
-  content: string;
-  createdAt: string;
-  praying: boolean;
-}
-
-interface LatestMessagePreview {
-  senderName: string;
-  snippet: string;
-  createdAt: string;
-}
-
 interface ReadingSummary {
   planTitle: string;
   isSabbath: boolean;
   nextBook: string | null;
   nextChapter: number | null;
   nextLabel: string | null;
-}
-
-interface DocsSummary {
-  count: number;
-  latestTitle: string | null;
 }
 
 interface CircleHomeViewProps {
@@ -63,15 +49,6 @@ interface CircleHomeViewProps {
   onOpenPrayer: () => void;
   onOpenDocs: () => void;
   onOpenSettings: () => void;
-}
-
-function formatMessageSnippet(content: string | null, hasImage: boolean): string {
-  const trimmed = (content ?? "").trim();
-  if (!trimmed) return hasImage ? "Shared a photo" : "New message";
-  if (trimmed.startsWith("[Prayer]")) {
-    return trimmed.replace(/^\[Prayer\]\s*/i, "Prayer: ");
-  }
-  return trimmed;
 }
 
 export default function CircleHomeView({
@@ -89,28 +66,23 @@ export default function CircleHomeView({
   const [readingSummary, setReadingSummary] = useState<ReadingSummary | null>(
     null
   );
-  const [activePrayerCount, setActivePrayerCount] = useState(0);
-  const [latestPrayer, setLatestPrayer] = useState<LatestPrayerPreview | null>(
-    null
+  const [updates, setUpdates] = useState<CircleUpdateItem[]>([]);
+  const [togglingPrayerIds, setTogglingPrayerIds] = useState<Set<string>>(
+    () => new Set()
   );
-  const [togglingPrayer, setTogglingPrayer] = useState(false);
-  const [latestMessage, setLatestMessage] =
-    useState<LatestMessagePreview | null>(null);
-  const [docsSummary, setDocsSummary] = useState<DocsSummary>({
-    count: 0,
-    latestTitle: null,
-  });
   const [loading, setLoading] = useState(true);
 
   const loadHomeData = useCallback(async () => {
     const supabase = createClient();
     const memberMap = new Map(members.map((m) => [m.user_id, m.display_name]));
+    const sinceIso = new Date(Date.now() - CIRCLE_UPDATES_WINDOW_MS).toISOString();
 
     const [
       { data: circlePlanRow },
       { data: progressRows },
       { data: prayerRows },
-      { data: latestMsgRow },
+      { data: verseNoteRows },
+      { data: chatMsgRows },
       { data: docRows },
     ] = await Promise.all([
       supabase
@@ -131,19 +103,32 @@ export default function CircleHomeView({
         .eq("circle_id", circle.id)
         .eq("is_answered", false)
         .order("created_at", { ascending: false })
-        .limit(20),
+        .limit(25),
+      supabase
+        .from("verse_notes")
+        .select(
+          "id, user_id, book, chapter, verse_start, verse_end, content, created_at"
+        )
+        .contains("target_circle_ids", [circle.id])
+        .neq("user_id", currentUserId)
+        .gte("created_at", sinceIso)
+        .order("created_at", { ascending: false })
+        .limit(15),
       supabase
         .from("messages")
-        .select("sender_id, content, image_url, created_at")
+        .select("id, sender_id, parent_id, content, image_url, created_at")
         .eq("circle_id", circle.id)
         .is("recipient_id", null)
+        .is("parent_id", null)
+        .neq("sender_id", currentUserId)
+        .gte("created_at", sinceIso)
         .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
+        .limit(30),
       supabase
         .from("circle_docs")
-        .select("id, title, updated_at")
+        .select("id, title, updated_by, updated_at")
         .eq("circle_id", circle.id)
+        .gte("updated_at", sinceIso)
         .order("updated_at", { ascending: false })
         .limit(10),
     ]);
@@ -227,58 +212,43 @@ export default function CircleHomeView({
       setReadingSummary(null);
     }
 
-    // 2. Active prayer preview
-    const activePrayers = (prayerRows || []).filter(
-      (r) => !isPrayerExpired(r.expires_at, r.is_answered)
-    );
-    setActivePrayerCount(activePrayers.length);
-    const newestPrayer = activePrayers[0] ?? null;
-    if (newestPrayer) {
-      const { data: myResp } = await supabase
-        .from("prayer_responses")
-        .select("prayer_id")
-        .eq("prayer_id", newestPrayer.id)
-        .eq("user_id", currentUserId)
-        .maybeSingle();
+    // 2. Fetch prayer updates & user's own prayer responses for active prayers
+    const prayersList = prayerRows || [];
+    const prayerIds = prayersList.map((p) => p.id);
+    let prayerUpdatesList: RawCirclePrayerUpdate[] = [];
+    let prayedSet = new Set<string>();
 
-      setLatestPrayer({
-        id: newestPrayer.id,
-        userId: newestPrayer.user_id,
-        authorName: memberMap.get(newestPrayer.user_id) || "Circle Friend",
-        content: newestPrayer.content,
-        createdAt: newestPrayer.created_at,
-        praying: Boolean(myResp),
-      });
-    } else {
-      setLatestPrayer(null);
+    if (prayerIds.length > 0) {
+      const [{ data: updRows }, { data: respRows }] = await Promise.all([
+        supabase
+          .from("prayer_updates")
+          .select("prayer_id, user_id, kind, content, created_at")
+          .in("prayer_id", prayerIds)
+          .gte("created_at", sinceIso)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("prayer_responses")
+          .select("prayer_id")
+          .in("prayer_id", prayerIds)
+          .eq("user_id", currentUserId),
+      ]);
+      prayerUpdatesList = (updRows || []) as RawCirclePrayerUpdate[];
+      prayedSet = new Set((respRows || []).map((r) => r.prayer_id));
     }
 
-    // 3. Latest group chat message
-    if (latestMsgRow) {
-      setLatestMessage({
-        senderName:
-          latestMsgRow.sender_id === currentUserId
-            ? "You"
-            : (memberMap.get(latestMsgRow.sender_id) || "Circle Friend").split(
-                " "
-              )[0],
-        snippet: formatMessageSnippet(
-          latestMsgRow.content,
-          Boolean(latestMsgRow.image_url)
-        ),
-        createdAt: latestMsgRow.created_at,
-      });
-    } else {
-      setLatestMessage(null);
-    }
-
-    // 4. Shared docs summary
-    const docsList = docRows || [];
-    setDocsSummary({
-      count: docsList.length,
-      latestTitle: docsList[0]?.title || null,
+    // 3. Build calm, deduplicated Updates stream (other members only, 7d, max 12)
+    const built = buildCircleUpdates({
+      currentUserId,
+      memberNames: memberMap,
+      prayers: prayersList,
+      prayerUpdates: prayerUpdatesList,
+      prayedIds: prayedSet,
+      verseNotes: verseNoteRows || [],
+      chatMessages: chatMsgRows || [],
+      docs: docRows || [],
     });
 
+    setUpdates(built);
     setLoading(false);
   }, [circle.id, circle.shared_plan_id, currentUserId, members]);
 
@@ -292,35 +262,47 @@ export default function CircleHomeView({
     };
   }, [loadHomeData]);
 
-  async function handleTogglePray() {
-    if (!latestPrayer || togglingPrayer) return;
-    setTogglingPrayer(true);
-    const nextPraying = !latestPrayer.praying;
-    setLatestPrayer((prev) => (prev ? { ...prev, praying: nextPraying } : prev));
+  async function handleTogglePray(prayerId: string, currentlyPraying: boolean) {
+    if (togglingPrayerIds.has(prayerId)) return;
+    setTogglingPrayerIds((prev) => new Set(prev).add(prayerId));
+    const nextPraying = !currentlyPraying;
+
+    setUpdates((prev) =>
+      prev.map((item) =>
+        item.kind === "prayer" && item.prayerId === prayerId
+          ? { ...item, praying: nextPraying }
+          : item
+      )
+    );
 
     const supabase = createClient();
     const { error } = nextPraying
       ? await supabase.from("prayer_responses").insert({
-          prayer_id: latestPrayer.id,
+          prayer_id: prayerId,
           user_id: currentUserId,
         })
       : await supabase
           .from("prayer_responses")
           .delete()
-          .eq("prayer_id", latestPrayer.id)
+          .eq("prayer_id", prayerId)
           .eq("user_id", currentUserId);
 
     if (error) {
-      setLatestPrayer((prev) =>
-        prev ? { ...prev, praying: !nextPraying } : prev
+      setUpdates((prev) =>
+        prev.map((item) =>
+          item.kind === "prayer" && item.prayerId === prayerId
+            ? { ...item, praying: currentlyPraying }
+            : item
+        )
       );
     }
-    setTogglingPrayer(false);
-  }
 
-  const prayerAuthorFirst = latestPrayer
-    ? latestPrayer.authorName.split(" ")[0]
-    : "";
+    setTogglingPrayerIds((prev) => {
+      const next = new Set(prev);
+      next.delete(prayerId);
+      return next;
+    });
+  }
 
   return (
     <div className="space-y-4">
@@ -382,7 +364,7 @@ export default function CircleHomeView({
       </section>
 
       {/* Shared Reading Card */}
-      <section className="bg-white border border-[#E6E1D6] rounded-2xl p-4 space-y-2.5">
+      <section className="bg-white border border-[#E6E1D6] rounded-2xl p-4 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#4A6B5D]">
             <BookOpen className="w-3.5 h-3.5" />
@@ -396,7 +378,7 @@ export default function CircleHomeView({
         </div>
 
         {loading ? (
-          <div className="h-10 rounded-xl bg-[#F4F1EA] animate-pulse" />
+          <div className="h-9 rounded-xl bg-[#F4F1EA] animate-pulse" />
         ) : readingSummary ? (
           <div className="flex items-center justify-between gap-3 pt-0.5">
             <div className="min-w-0">
@@ -410,14 +392,9 @@ export default function CircleHomeView({
                   </p>
                 </>
               ) : (
-                <>
-                  <p className="font-editorial text-xl font-medium text-[#1F2937] leading-snug truncate">
-                    {readingSummary.nextLabel || readingSummary.planTitle}
-                  </p>
-                  <p className="text-xs text-[#6B7280] mt-0.5">
-                    At your own pace with the circle
-                  </p>
-                </>
+                <p className="font-editorial text-xl font-medium text-[#1F2937] leading-snug truncate">
+                  {readingSummary.nextLabel || readingSummary.planTitle}
+                </p>
               )}
             </div>
             {readingSummary.nextBook && readingSummary.nextChapter && (
@@ -446,126 +423,209 @@ export default function CircleHomeView({
         )}
       </section>
 
-      {/* Active Prayer Preview Card */}
-      <section className="bg-white border border-[#E6E1D6] rounded-2xl p-4 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-            <Heart className="w-3.5 h-3.5 text-[#4A6B5D]" />
-            <span>
-              Prayer{activePrayerCount > 0 ? ` · ${activePrayerCount} active` : ""}
-            </span>
-          </span>
-          <button
-            type="button"
-            onClick={onOpenPrayer}
-            className="text-xs font-medium text-[#4A6B5D] hover:opacity-80 cursor-pointer"
-          >
-            {activePrayerCount > 0 ? "See all →" : "Add request →"}
-          </button>
+      {/* Scrollable Circle Updates Stream */}
+      <section aria-label="Circle updates" className="space-y-3 pt-1">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+            Updates
+          </h2>
+          <span className="text-[11px] text-[#6B7280]">Past 7 days</span>
         </div>
 
         {loading ? (
-          <div className="h-10 rounded-xl bg-[#F4F1EA] animate-pulse" />
-        ) : latestPrayer ? (
-          <div className="space-y-2.5">
-            <p className="text-xs leading-relaxed text-[#1F2937] line-clamp-2">
-              <span className="font-semibold">{prayerAuthorFirst}:</span>{" "}
-              {latestPrayer.content}
+          <div className="space-y-3">
+            <div className="h-20 rounded-2xl bg-white border border-[#E6E1D6] animate-pulse" />
+            <div className="h-16 rounded-2xl bg-white border border-[#E6E1D6] animate-pulse" />
+          </div>
+        ) : updates.length === 0 ? (
+          <div className="bg-white border border-[#E6E1D6] rounded-2xl p-5 text-center space-y-3">
+            <p className="text-xs text-[#6B7280]">
+              All quiet this week. Check in with your circle when you&apos;re ready.
             </p>
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-center gap-2">
               <button
                 type="button"
-                disabled={togglingPrayer}
-                onClick={handleTogglePray}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
-                  latestPrayer.praying
-                    ? "bg-[#4A6B5D] border-[#4A6B5D] text-white"
-                    : "bg-[#EBF1EE] border-[#CFE0D6] text-[#3D5A4E] hover:bg-[#DDE6E1]"
-                }`}
+                onClick={onOpenChat}
+                className="px-3.5 py-1.5 rounded-xl bg-[#EBF1EE] border border-[#CFE0D6] text-xs font-medium text-[#3D5A4E] hover:bg-[#DDE6E1] transition-colors cursor-pointer"
               >
-                {latestPrayer.praying ? (
-                  <>
-                    <Check className="w-3 h-3" />
-                    <span>Praying for {prayerAuthorFirst}</span>
-                  </>
-                ) : (
-                  <>
-                    <Heart className="w-3 h-3" />
-                    <span>Pray for {prayerAuthorFirst}</span>
-                  </>
-                )}
+                Open Chat
               </button>
-              <span className="text-[11px] text-[#6B7280]">
-                {formatRelativeAgo(latestPrayer.createdAt)}
-              </span>
+              <button
+                type="button"
+                onClick={onOpenPrayer}
+                className="px-3.5 py-1.5 rounded-xl bg-[#F4F1EA] border border-[#E6E1D6] text-xs font-medium text-[#1F2937] hover:bg-[#EAE5DA] transition-colors cursor-pointer"
+              >
+                Share Prayer
+              </button>
             </div>
           </div>
         ) : (
-          <p className="text-xs text-[#6B7280]">
-            No active prayer requests right now.
-          </p>
+          <div className="space-y-3">
+            {updates.map((item) => {
+              if (item.kind === "prayer") {
+                const busy = togglingPrayerIds.has(item.prayerId);
+                return (
+                  <article
+                    key={item.id}
+                    className="bg-white border border-[#E6E1D6] rounded-2xl p-4 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                        <Heart className="w-3.5 h-3.5 text-[#4A6B5D]" />
+                        <span>
+                          {item.isUpdate ? "Prayer Update" : "Prayer Request"}
+                        </span>
+                      </span>
+                      <span className="text-[11px] text-[#6B7280]">
+                        {formatRelativeAgo(item.timestamp)}
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-[#1F2937] line-clamp-3">
+                      <span className="font-semibold">{item.authorName}:</span>{" "}
+                      {item.content}
+                    </p>
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          handleTogglePray(item.prayerId, item.praying)
+                        }
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-colors cursor-pointer ${
+                          item.praying
+                            ? "bg-[#4A6B5D] border-[#4A6B5D] text-white"
+                            : "bg-[#EBF1EE] border-[#CFE0D6] text-[#3D5A4E] hover:bg-[#DDE6E1]"
+                        }`}
+                      >
+                        {item.praying ? (
+                          <>
+                            <Check className="w-3 h-3" />
+                            <span>Praying for {item.authorName}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Heart className="w-3 h-3" />
+                            <span>Pray for {item.authorName}</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onOpenPrayer}
+                        className="text-xs font-medium text-[#4A6B5D] hover:opacity-80 cursor-pointer"
+                      >
+                        Open Prayer →
+                      </button>
+                    </div>
+                  </article>
+                );
+              }
+
+              if (item.kind === "reflection") {
+                const verseLabel =
+                  item.verseStart === item.verseEnd
+                    ? `${item.book} ${item.chapter}:${item.verseStart}`
+                    : `${item.book} ${item.chapter}:${item.verseStart}–${item.verseEnd}`;
+                return (
+                  <article
+                    key={item.id}
+                    className="bg-white border border-[#E6E1D6] rounded-2xl p-4 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                        <Sparkles className="w-3.5 h-3.5 text-[#4A6B5D]" />
+                        <span>{item.authorName} reflected</span>
+                      </span>
+                      <span className="text-[11px] text-[#6B7280]">
+                        {formatRelativeAgo(item.timestamp)}
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed text-[#1F2937] line-clamp-3">
+                      {item.content}
+                    </p>
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="font-editorial text-xs text-[#4A6B5D] font-medium">
+                        {verseLabel}
+                      </span>
+                      <Link
+                        href={`/reader?book=${encodeURIComponent(item.book)}&chapter=${item.chapter}&verse=${item.verseStart}`}
+                        className="text-xs font-medium text-[#4A6B5D] hover:opacity-80"
+                      >
+                        Read verse →
+                      </Link>
+                    </div>
+                  </article>
+                );
+              }
+
+              if (item.kind === "chat") {
+                const peopleLabel =
+                  item.otherParticipantCount > 0
+                    ? `${item.latestSenderName} & ${item.otherParticipantCount} ${item.otherParticipantCount === 1 ? "other" : "others"}`
+                    : item.latestSenderName;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={onOpenChat}
+                    className="w-full text-left bg-white border border-[#E6E1D6] hover:border-[#CFE0D6] rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <MessageSquare className="w-3.5 h-3.5 text-[#4A6B5D] shrink-0" />
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                          Group Chat
+                        </span>
+                        {hasUnreadGroupChat && (
+                          <span
+                            aria-label="Unread messages"
+                            className="w-2 h-2 rounded-full bg-[#4A6B5D]"
+                          />
+                        )}
+                        <span className="text-[11px] text-[#6B7280]">
+                          · {formatRelativeAgo(item.timestamp)}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#1F2937] truncate">
+                        <span className="font-semibold">{peopleLabel}:</span>{" "}
+                        {item.snippet}
+                      </p>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-[#6B7280] shrink-0" />
+                  </button>
+                );
+              }
+
+              // doc update
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={onOpenDocs}
+                  className="w-full text-left bg-white border border-[#E6E1D6] hover:border-[#CFE0D6] rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <FileText className="w-3.5 h-3.5 text-[#4A6B5D] shrink-0" />
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                        Shared Doc
+                      </span>
+                      <span className="text-[11px] text-[#6B7280]">
+                        · {formatRelativeAgo(item.timestamp)}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#1F2937] truncate">
+                      <span className="font-semibold">{item.authorName}</span>{" "}
+                      updated <span className="font-medium">{item.title}</span>
+                    </p>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-[#6B7280] shrink-0" />
+                </button>
+              );
+            })}
+          </div>
         )}
       </section>
-
-      {/* Group Chat Preview Card */}
-      <button
-        type="button"
-        onClick={onOpenChat}
-        className="w-full text-left bg-white border border-[#E6E1D6] hover:border-[#CFE0D6] rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors cursor-pointer"
-      >
-        <div className="min-w-0 space-y-1">
-          <div className="flex items-center gap-2">
-            <MessageSquare className="w-3.5 h-3.5 text-[#4A6B5D] shrink-0" />
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-              Group Chat
-            </span>
-            {hasUnreadGroupChat && (
-              <span
-                aria-label="Unread messages"
-                className="w-2 h-2 rounded-full bg-[#4A6B5D]"
-              />
-            )}
-            {latestMessage && (
-              <span className="text-[11px] text-[#6B7280]">
-                · {formatRelativeAgo(latestMessage.createdAt)}
-              </span>
-            )}
-          </div>
-          {latestMessage ? (
-            <p className="text-xs text-[#1F2937] truncate">
-              <span className="font-semibold">{latestMessage.senderName}:</span>{" "}
-              {latestMessage.snippet}
-            </p>
-          ) : (
-            <p className="text-xs text-[#6B7280]">
-              Start a conversation with your circle
-            </p>
-          )}
-        </div>
-        <ArrowRight className="w-4 h-4 text-[#6B7280] shrink-0" />
-      </button>
-
-      {/* Shared Docs Compact Card */}
-      <button
-        type="button"
-        onClick={onOpenDocs}
-        className="w-full text-left bg-white border border-[#E6E1D6] hover:border-[#CFE0D6] rounded-2xl p-4 flex items-center justify-between gap-3 transition-colors cursor-pointer"
-      >
-        <div className="min-w-0 space-y-0.5">
-          <div className="flex items-center gap-2">
-            <FileText className="w-3.5 h-3.5 text-[#4A6B5D] shrink-0" />
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-              Shared Docs{docsSummary.count > 0 ? ` · ${docsSummary.count}` : ""}
-            </span>
-          </div>
-          <p className="text-xs text-[#6B7280] truncate">
-            {docsSummary.latestTitle
-              ? `Latest: ${docsSummary.latestTitle}`
-              : "Collaborative study notes for your circle"}
-          </p>
-        </div>
-        <ArrowRight className="w-4 h-4 text-[#6B7280] shrink-0" />
-      </button>
 
       <OliveBranchMark className="w-5 h-5 text-[#4A6B5D]/50 mx-auto pt-1" />
     </div>
