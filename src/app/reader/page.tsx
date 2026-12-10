@@ -348,7 +348,7 @@ function ReaderContent() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [loadBookmarks]);
 
   // Load chapter completion state, private highlights + circle verse notes
   const loadChapterMetadata = useCallback(async () => {

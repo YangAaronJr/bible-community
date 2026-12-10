@@ -116,7 +116,7 @@ export function getSelectionRange(
 export function formatVerseCopyText(
   book: string,
   chapter: number,
-  selectedVerses: BibleVerse[],
+  selectedVerses: Pick<BibleVerse, "verse" | "text">[],
   translationId: string
 ): string {
   const sorted = [...selectedVerses].sort((a, b) => a.verse - b.verse);
