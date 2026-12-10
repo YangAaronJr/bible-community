@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { getInitials } from "@/components/ui/Navbar";
 import { OliveBranchMark } from "@/components/ui/MinimalIllustrations";
+import NextGatheringCard from "@/components/circle/NextGatheringCard";
 import {
   buildCircleUpdates,
   CIRCLE_UPDATES_WINDOW_MS,
@@ -427,6 +428,14 @@ export default function CircleHomeView({
           </div>
         )}
       </section>
+
+      {/* Next Gathering Card */}
+      <NextGatheringCard
+        circleId={circle.id}
+        circleName={circle.name}
+        members={members}
+        currentUserId={currentUserId}
+      />
 
       {/* Scrollable Circle Updates Stream */}
       <section aria-label="Circle updates" className="space-y-3 pt-1">
