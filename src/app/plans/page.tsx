@@ -4,13 +4,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
+  Award,
   BookOpen,
   Check,
   ChevronDown,
   Loader2,
   MoreHorizontal,
+  PauseCircle,
   Plus,
   RefreshCw,
+  RotateCcw,
   Trash2,
   Users,
 } from "lucide-react";
@@ -19,6 +22,13 @@ import QuietPageHeader from "@/components/ui/QuietPageHeader";
 import NewPlanFlow, { type NewPlanResult } from "@/components/plans/NewPlanFlow";
 import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/types/database";
+import {
+  buildSeededChapterRows,
+  computePlanProgress,
+  formatCompletionDate,
+  groupPlanProgressByKey,
+  makePlanKey,
+} from "@/lib/plans/plan-lifecycle";
 import {
   READING_PLAN_PRESETS,
   WEEKDAYS,
@@ -29,6 +39,14 @@ import {
   type ChapterRef,
   type CustomScheduleSlot,
 } from "@/lib/plans/reading-plans";
+
+interface PlanCompletionRow {
+  id: string;
+  plan_key: string;
+  plan_title: string;
+  total_chapters: number;
+  completed_at: string;
+}
 
 interface CustomScheduleRow {
   id: string;
@@ -59,25 +77,18 @@ function getScheduleSequence(items: CustomScheduleSlot[]): ChapterRef[] {
   return seq;
 }
 
-function countCompleted(
-  sequence: ChapterRef[],
-  completedKeys: Set<string>
-): number {
-  let count = 0;
-  for (const ch of sequence) {
-    if (completedKeys.has(chapterKey(ch.book, ch.chapter))) {
-      count++;
-    }
-  }
-  return count;
-}
-
 export default function PlansPage() {
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [planId, setPlanId] = useState<"nt-90" | "gospels-psalms">("nt-90");
+  const [planResting, setPlanResting] = useState(false);
   const [completedKeys, setCompletedKeys] = useState<Set<string>>(new Set());
+  const [planProgressByKey, setPlanProgressByKey] = useState<
+    Map<string, Set<string>>
+  >(() => new Map());
+  const [completions, setCompletions] = useState<PlanCompletionRow[]>([]);
+  const [completedHistoryOpen, setCompletedHistoryOpen] = useState(false);
   const [customSchedules, setCustomSchedules] = useState<CustomScheduleRow[]>(
     []
   );
@@ -154,6 +165,8 @@ export default function PlansPage() {
 
     const [
       { data: rows },
+      { data: planProgRows },
+      { data: completionRows },
       { data: schedRows },
       { data: memberRows },
       { data: profileRow },
@@ -162,6 +175,16 @@ export default function PlansPage() {
         .from("reading_progress")
         .select("book, chapter")
         .eq("user_id", user.id),
+      supabase
+        .from("plan_chapter_progress")
+        .select("plan_key, book, chapter")
+        .eq("user_id", user.id),
+      supabase
+        .from("plan_completions")
+        .select("id, plan_key, plan_title, total_chapters, completed_at")
+        .eq("user_id", user.id)
+        .order("completed_at", { ascending: false })
+        .limit(30),
       supabase
         .from("custom_schedules")
         .select("id, title, rest_days, schedule_items, is_active")
@@ -173,7 +196,7 @@ export default function PlansPage() {
         .eq("user_id", user.id),
       supabase
         .from("profiles")
-        .select("active_plan_id")
+        .select("active_plan_id, plan_resting")
         .eq("id", user.id)
         .maybeSingle(),
     ]);
@@ -184,12 +207,15 @@ export default function PlansPage() {
         localStorage.setItem("selected_reading_plan", profileRow.active_plan_id);
       }
     }
+    setPlanResting(Boolean(profileRow?.plan_resting));
 
     const set = new Set<string>();
     for (const r of rows || []) {
       set.add(chapterKey(r.book, r.chapter));
     }
     setCompletedKeys(set);
+    setPlanProgressByKey(groupPlanProgressByKey(planProgRows || []));
+    setCompletions(completionRows || []);
 
     setCustomSchedules(
       (schedRows || []).map((s) => ({
@@ -233,27 +259,86 @@ export default function PlansPage() {
     READING_PLAN_PRESETS.find((p) => p.id === planId) ||
     READING_PLAN_PRESETS[0];
 
-  async function selectPresetPlan(id: "nt-90" | "gospels-psalms") {
+  async function selectPresetPlan(
+    id: "nt-90" | "gospels-psalms",
+    options?: { countPreviouslyRead?: boolean }
+  ) {
     setPlanId(id);
     if (typeof window !== "undefined") {
       localStorage.setItem("selected_reading_plan", id);
     }
     if (userId) {
       const supabase = createClient();
-      await Promise.all([
+      const ops: PromiseLike<unknown>[] = [
         supabase
           .from("profiles")
-          .update({ active_plan_id: id })
+          .update({ active_plan_id: id, plan_resting: false })
           .eq("id", userId),
         supabase
           .from("custom_schedules")
           .update({ is_active: false })
           .eq("user_id", userId),
-      ]);
+      ];
+      if (options?.countPreviouslyRead) {
+        const preset = READING_PLAN_PRESETS.find((p) => p.id === id);
+        if (preset) {
+          const seedRows = buildSeededChapterRows(
+            userId,
+            makePlanKey("preset", id),
+            preset.sequence,
+            completedKeys
+          );
+          if (seedRows.length > 0) {
+            ops.push(
+              supabase
+                .from("plan_chapter_progress")
+                .upsert(seedRows, { onConflict: "user_id,plan_key,book,chapter" })
+            );
+          }
+        }
+      }
+      await Promise.all(ops);
       await loadPlans();
     }
     setOpenMenuId(null);
     showToast("Reading plan updated.");
+  }
+
+  async function handleRestartPlan(planKey: string, title: string) {
+    if (!userId) return;
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("plan_chapter_progress")
+      .delete()
+      .eq("user_id", userId)
+      .eq("plan_key", planKey);
+    if (error) {
+      showToast("Could not restart plan. Please try again.");
+      return;
+    }
+    await supabase
+      .from("profiles")
+      .update({ plan_resting: false })
+      .eq("id", userId);
+    setOpenMenuId(null);
+    await loadPlans();
+    showToast(`Restarted "${title}" at 0% (Journey kept intact).`);
+  }
+
+  async function handleRestFromPlans() {
+    if (!userId) return;
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("profiles")
+      .update({ plan_resting: true })
+      .eq("id", userId);
+    if (error) {
+      showToast("Could not pause plan. Please try again.");
+      return;
+    }
+    setOpenMenuId(null);
+    await loadPlans();
+    showToast("Resting from reading plans. Your progress is saved.");
   }
 
   async function handleNewPlanComplete(result: NewPlanResult) {
@@ -261,7 +346,9 @@ export default function PlansPage() {
     setSaving(true);
     try {
       if (result.kind === "preset" && result.presetId) {
-        await selectPresetPlan(result.presetId);
+        await selectPresetPlan(result.presetId, {
+          countPreviouslyRead: result.countPreviouslyRead,
+        });
         setNewPlanOpen(false);
         return;
       }
@@ -285,18 +372,42 @@ export default function PlansPage() {
         },
       ];
 
-      const { error } = await supabase.from("custom_schedules").insert({
-        user_id: userId,
-        title: result.title,
-        rest_days: result.restDays,
-        schedule_items: items as unknown as Json,
-        is_active: true,
-      });
+      const { data: inserted, error } = await supabase
+        .from("custom_schedules")
+        .insert({
+          user_id: userId,
+          title: result.title,
+          rest_days: result.restDays,
+          schedule_items: items as unknown as Json,
+          is_active: true,
+        })
+        .select("id")
+        .single();
 
-      if (error) {
+      if (error || !inserted) {
         showToast("Could not save your new plan. Please try again.");
         await loadPlans();
         return;
+      }
+
+      await supabase
+        .from("profiles")
+        .update({ plan_resting: false })
+        .eq("id", userId);
+
+      if (result.countPreviouslyRead) {
+        const seq = getScheduleSequence(items);
+        const seedRows = buildSeededChapterRows(
+          userId,
+          makePlanKey("custom", inserted.id),
+          seq,
+          completedKeys
+        );
+        if (seedRows.length > 0) {
+          await supabase
+            .from("plan_chapter_progress")
+            .upsert(seedRows, { onConflict: "user_id,plan_key,book,chapter" });
+        }
       }
 
       setNewPlanOpen(false);
@@ -354,6 +465,10 @@ export default function PlansPage() {
       await loadPlans();
       return;
     }
+    await supabase
+      .from("profiles")
+      .update({ plan_resting: false })
+      .eq("id", userId);
     setOpenMenuId(null);
     await loadPlans();
     showToast("Reading plan switched.");
@@ -445,13 +560,20 @@ export default function PlansPage() {
     );
   }
 
+  const activePlanKey = activeCustom
+    ? makePlanKey("custom", activeCustom.id)
+    : makePlanKey("preset", activePreset.id);
+  const activePlanTitle = activeCustom ? activeCustom.title : activePreset.title;
   const activeSequence = activeCustom
     ? getScheduleSequence(activeCustom.schedule_items)
     : activePreset.sequence;
-  const activeDone = countCompleted(activeSequence, completedKeys);
-  const activeTotal = activeSequence.length;
-  const activePct =
-    activeTotal > 0 ? Math.round((activeDone / activeTotal) * 100) : 0;
+  const activePlanProgress = computePlanProgress(
+    activeSequence,
+    planProgressByKey.get(activePlanKey) ?? new Set<string>()
+  );
+  const activeDone = activePlanProgress.completed;
+  const activeTotal = activePlanProgress.total;
+  const activePct = activePlanProgress.pct;
   const activeDailyCount = activeCustom
     ? activeCustom.schedule_items.reduce(
         (sum, s) => sum + (s.chaptersPerDay || 1),
@@ -497,6 +619,30 @@ export default function PlansPage() {
           </h2>
 
           <div className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-4 sm:p-5 space-y-3">
+            {planResting ? (
+              <div className="flex items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <p className="font-editorial text-lg font-semibold text-[#1F2937] dark:text-[#F3F2EE]">
+                    Resting from plans
+                  </p>
+                  <p className="text-xs text-[#6B7280] dark:text-[#A1A19A]">
+                    Your progress is saved. Pick any plan below whenever you&apos;re ready.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    activeCustom
+                      ? handleActivateSchedule(activeCustom.id)
+                      : selectPresetPlan(planId)
+                  }
+                  className="px-3.5 py-2 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs font-semibold shrink-0 transition-colors cursor-pointer"
+                >
+                  Resume
+                </button>
+              </div>
+            ) : (
+            <>
             <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
@@ -506,7 +652,7 @@ export default function PlansPage() {
               >
                 <BookOpen className="w-4 h-4 text-[#4A6B5D] dark:text-[#7C9A82] shrink-0" />
                 <h3 className="font-editorial text-lg font-semibold text-[#1F2937] dark:text-[#F3F2EE] truncate">
-                  {activeCustom ? activeCustom.title : activePreset.title}
+                  {activePlanTitle}
                 </h3>
                 <ChevronDown
                   className={`w-3.5 h-3.5 text-[#6B7280] dark:text-[#A1A19A] shrink-0 transition-transform ${
@@ -520,49 +666,75 @@ export default function PlansPage() {
                   {activePct}%
                 </span>
 
-                {activeCustom && (
-                  <div className="relative" data-plan-menu>
-                    <button
-                      type="button"
-                      aria-label="Active plan options"
-                      aria-haspopup="menu"
-                      aria-expanded={openMenuId === "active"}
-                      onClick={() =>
-                        setOpenMenuId((cur) =>
-                          cur === "active" ? null : "active"
-                        )
-                      }
-                      className="p-1.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] transition-colors cursor-pointer"
-                    >
-                      <MoreHorizontal className="w-4 h-4" />
-                    </button>
+                <div className="relative" data-plan-menu>
+                  <button
+                    type="button"
+                    aria-label="Active plan options"
+                    aria-haspopup="menu"
+                    aria-expanded={openMenuId === "active"}
+                    onClick={() =>
+                      setOpenMenuId((cur) =>
+                        cur === "active" ? null : "active"
+                      )
+                    }
+                    className="p-1.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] transition-colors cursor-pointer"
+                  >
+                    <MoreHorizontal className="w-4 h-4" />
+                  </button>
 
-                    {openMenuId === "active" && (
-                      <div
-                        role="menu"
-                        className="absolute right-0 mt-1.5 w-44 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] shadow-lg py-1 z-20"
+                  {openMenuId === "active" && (
+                    <div
+                      role="menu"
+                      className="absolute right-0 mt-1.5 w-48 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] shadow-lg py-1 z-20"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() =>
+                          handleRestartPlan(activePlanKey, activePlanTitle)
+                        }
+                        className="w-full text-left px-3 py-2 text-xs text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer flex items-center gap-1.5"
                       >
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => handleLeaveCustomSchedule(activeCustom.id)}
-                          className="w-full text-left px-3 py-2 text-xs text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer"
-                        >
-                          Switch to preset
-                        </button>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => handleDeleteSchedule(activeCustom.id)}
-                          className="w-full text-left px-3 py-2 text-xs text-red-600 dark:text-red-400 hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer flex items-center gap-1.5"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Delete plan</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
+                        <RotateCcw className="w-3.5 h-3.5 text-[#4A6B5D]" />
+                        <span>Restart plan (0%)</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={handleRestFromPlans}
+                        className="w-full text-left px-3 py-2 text-xs text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer flex items-center gap-1.5"
+                      >
+                        <PauseCircle className="w-3.5 h-3.5 text-[#4A6B5D]" />
+                        <span>Rest for now</span>
+                      </button>
+                      {activeCustom && (
+                        <>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() =>
+                              handleLeaveCustomSchedule(activeCustom.id)
+                            }
+                            className="w-full text-left px-3 py-2 text-xs text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer"
+                          >
+                            Switch to preset
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() =>
+                              handleDeleteSchedule(activeCustom.id)
+                            }
+                            className="w-full text-left px-3 py-2 text-xs text-red-600 dark:text-red-400 hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer flex items-center gap-1.5"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete plan</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -606,6 +778,8 @@ export default function PlansPage() {
                   </div>
                 )}
               </div>
+            )}
+            </>
             )}
           </div>
         </section>
@@ -793,9 +967,13 @@ export default function PlansPage() {
                   parsed.kind === "preset"
                     ? parsed.preset.sequence
                     : resolveTrackSequence(parsed.custom.books.join(", "));
-                const done = countCompleted(seq, completedKeys);
-                const pct =
-                  seq.length > 0 ? Math.round((done / seq.length) * 100) : 0;
+                const circleProg = computePlanProgress(
+                  seq,
+                  planProgressByKey.get(makePlanKey("circle", circle.id)) ??
+                    new Set<string>()
+                );
+                const done = circleProg.completed;
+                const pct = circleProg.pct;
                 const daily =
                   parsed.kind === "preset"
                     ? parsed.preset.dailyTargetCount
@@ -873,6 +1051,53 @@ export default function PlansPage() {
             </div>
           )}
         </section>
+
+        {/* Collapsible Completed Plans History */}
+        {completions.length > 0 && (
+          <section className="space-y-2">
+            <button
+              type="button"
+              aria-expanded={completedHistoryOpen}
+              onClick={() => setCompletedHistoryOpen((v) => !v)}
+              className="w-full flex items-center justify-between text-left cursor-pointer group"
+            >
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#A1A19A]">
+                <Award className="w-3.5 h-3.5 text-[#4A6B5D] dark:text-[#7C9A82]" />
+                <span>Completed ({completions.length})</span>
+              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#6B7280] dark:text-[#A1A19A] transition-transform ${
+                  completedHistoryOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {completedHistoryOpen && (
+              <div className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl divide-y divide-[#F0ECE3] dark:divide-[#2C2C28]">
+                {completions.map((item) => (
+                  <div
+                    key={item.id}
+                    className="px-4 py-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-[#1F2937] dark:text-[#F3F2EE] truncate">
+                        {item.plan_title}
+                      </p>
+                      <p className="text-[11px] text-[#6B7280] dark:text-[#A1A19A]">
+                        {item.total_chapters} chapters · Finished{" "}
+                        {formatCompletionDate(item.completed_at)}
+                      </p>
+                    </div>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EBF1EE] dark:bg-[#202923] text-[10.5px] font-semibold text-[#4A6B5D] dark:text-[#7C9A82] shrink-0">
+                      <Check className="w-3 h-3" />
+                      100%
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </main>
 
       <NewPlanFlow
