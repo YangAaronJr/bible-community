@@ -23,6 +23,11 @@ import {
   resolveTrackSequence,
   type CustomScheduleSlot,
 } from "@/lib/plans/reading-plans";
+import {
+  computePlanProgress,
+  groupPlanProgressByKey,
+  makePlanKey,
+} from "@/lib/plans/plan-lifecycle";
 import { createClient } from "@/lib/supabase/client";
 
 interface ProgressRow {
@@ -31,6 +36,7 @@ interface ProgressRow {
 }
 
 interface ActiveScheduleRow {
+  id: string;
   rest_days: number[] | null;
   schedule_items: unknown;
 }
@@ -49,6 +55,10 @@ export default function JourneyPage() {
     null
   );
   const [selectedPresetId, setSelectedPresetId] = useState<string>("nt-90");
+  const [planResting, setPlanResting] = useState(false);
+  const [planProgressByKey, setPlanProgressByKey] = useState<
+    Map<string, Set<string>>
+  >(() => new Map());
   const [savingChapterKey, setSavingChapterKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -85,6 +95,7 @@ export default function JourneyPage() {
         { data: profileRow },
         { data: bookmarkRows },
         { data: highlightRows },
+        { data: planProgRows },
       ] = await Promise.all([
           supabase
             .from("reading_progress")
@@ -100,7 +111,7 @@ export default function JourneyPage() {
             .order("created_at", { ascending: false }),
           supabase
             .from("custom_schedules")
-            .select("rest_days, schedule_items")
+            .select("id, rest_days, schedule_items")
             .eq("user_id", user.id)
             .eq("is_active", true)
             .order("created_at", { ascending: false })
@@ -108,7 +119,7 @@ export default function JourneyPage() {
             .maybeSingle(),
           supabase
             .from("profiles")
-            .select("active_plan_id")
+            .select("active_plan_id, plan_resting")
             .eq("id", user.id)
             .maybeSingle(),
           supabase
@@ -121,6 +132,10 @@ export default function JourneyPage() {
             .select("id, book, chapter, verse, color, created_at, updated_at")
             .eq("user_id", user.id)
             .order("updated_at", { ascending: false }),
+          supabase
+            .from("plan_chapter_progress")
+            .select("plan_key, book, chapter")
+            .eq("user_id", user.id),
         ]);
 
       if (!active) return;
@@ -144,6 +159,8 @@ export default function JourneyPage() {
       setUserBookmarks(bookmarkRows || []);
       setUserHighlights(highlightRows || []);
       setActiveSchedule(sched ?? null);
+      setPlanResting(Boolean(profileRow?.plan_resting));
+      setPlanProgressByKey(groupPlanProgressByKey(planProgRows || []));
       setLoading(false);
     }
 
@@ -235,20 +252,22 @@ export default function JourneyPage() {
   }, [userNotes]);
 
   const todayChapterKeys = useMemo(() => {
-    const completedKeys = new Set(
-      progress.map((row) => chapterKey(row.book, row.chapter))
-    );
     const keys = new Set<string>();
+    if (planResting) return keys;
 
     if (activeSchedule) {
       const restDays = activeSchedule.rest_days ?? [];
       if (isRestDay(restDays)) return keys;
 
+      const completedKeys =
+        planProgressByKey.get(makePlanKey("custom", activeSchedule.id)) ??
+        new Set<string>();
       const slots = Array.isArray(activeSchedule.schedule_items)
         ? (activeSchedule.schedule_items as CustomScheduleSlot[])
         : [];
       for (const slot of slots) {
         const seq = resolveTrackSequence(slot.track);
+        if (computePlanProgress(seq, completedKeys).isComplete) continue;
         const next = getNextUnreadChapters(
           seq,
           completedKeys,
@@ -264,6 +283,12 @@ export default function JourneyPage() {
     const preset =
       READING_PLAN_PRESETS.find((p) => p.id === selectedPresetId) ||
       READING_PLAN_PRESETS[0];
+    const completedKeys =
+      planProgressByKey.get(makePlanKey("preset", preset.id)) ??
+      new Set<string>();
+    if (computePlanProgress(preset.sequence, completedKeys).isComplete) {
+      return keys;
+    }
     const next = getNextUnreadChapters(
       preset.sequence,
       completedKeys,
@@ -273,10 +298,11 @@ export default function JourneyPage() {
       keys.add(chapterKey(ch.book, ch.chapter));
     }
     return keys;
-  }, [activeSchedule, progress, selectedPresetId]);
+  }, [activeSchedule, planProgressByKey, planResting, selectedPresetId]);
 
   const plannedChapterKeys = useMemo(() => {
     const keys = new Set<string>();
+    if (planResting) return keys;
     if (activeSchedule) {
       const slots = Array.isArray(activeSchedule.schedule_items)
         ? (activeSchedule.schedule_items as CustomScheduleSlot[])
@@ -297,7 +323,7 @@ export default function JourneyPage() {
       keys.add(chapterKey(ch.book, ch.chapter));
     }
     return keys;
-  }, [activeSchedule, selectedPresetId]);
+  }, [activeSchedule, planResting, selectedPresetId]);
 
   const savedCount = useMemo(
     () =>

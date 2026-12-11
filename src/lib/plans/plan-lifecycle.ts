@@ -108,3 +108,33 @@ export function formatCompletionDate(iso: string): string {
     year: "numeric",
   });
 }
+
+/**
+ * Checks whether a plan's chapter sequence includes a given book & chapter.
+ */
+export function planContainsChapter(
+  sequence: ReadonlyArray<ChapterRef>,
+  book: string,
+  chapter: number
+): boolean {
+  const target = chapterKey(book, chapter);
+  return sequence.some((ch) => chapterKey(ch.book, ch.chapter) === target);
+}
+
+/**
+ * Determines whether the Bible Reader should display a chapter as "Chapter Read".
+ * When the chapter belongs to one or more active plans, per-plan progress takes
+ * precedence over lifetime Journey history so restarted/fresh plans stay accurate.
+ */
+export function resolveReaderCompletionStatus(params: {
+  hasLifetimeRead: boolean;
+  matchingActivePlanKeys: ReadonlyArray<string>;
+  completedActivePlanKeys: { has(key: string): boolean };
+}): boolean {
+  if (params.matchingActivePlanKeys.length > 0) {
+    return params.matchingActivePlanKeys.every((pk) =>
+      params.completedActivePlanKeys.has(pk)
+    );
+  }
+  return params.hasLifetimeRead;
+}
