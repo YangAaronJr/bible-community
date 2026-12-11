@@ -48,7 +48,7 @@ export default function ThreadDrawer({
   const [error, setError] = useState<string | null>(null);
   const [signedImageEntry, setSignedImageEntry] = useState<{
     raw: string;
-    url: string;
+    url: string | null;
   } | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -64,12 +64,19 @@ export default function ThreadDrawer({
     supabase.storage
       .from("notebook-uploads")
       .createSignedUrl(objectPath, 3600)
-      .then(({ data }) => {
-        if (!cancelled && data?.signedUrl) {
+      .then(({ data, error: signErr }) => {
+        if (cancelled) return;
+        if (!signErr && data?.signedUrl) {
           setSignedImageEntry({ raw, url: data.signedUrl });
+        } else {
+          setSignedImageEntry({ raw, url: null });
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) {
+          setSignedImageEntry({ raw, url: null });
+        }
+      });
 
     return () => {
       cancelled = true;
@@ -212,14 +219,20 @@ export default function ThreadDrawer({
 
             {rootMessage.image_url && (
               signedImageEntry?.raw === rootMessage.image_url ? (
-                <div className="rounded-xl overflow-hidden border border-[#E6E1D6] bg-white max-h-24">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={signedImageEntry.url}
-                    alt="Notebook attachment"
-                    className="w-full h-24 object-cover"
-                  />
-                </div>
+                signedImageEntry.url ? (
+                  <div className="rounded-xl overflow-hidden border border-[#E6E1D6] bg-white max-h-24">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={signedImageEntry.url}
+                      alt="Notebook attachment"
+                      className="w-full h-24 object-cover"
+                    />
+                  </div>
+                ) : (
+                  <div className="h-20 rounded-xl border border-[#E6E1D6] bg-white flex items-center justify-center text-[11px] text-[#6B7280]">
+                    Image unavailable
+                  </div>
+                )
               ) : (
                 <div className="h-20 rounded-xl border border-[#E6E1D6] bg-white flex items-center justify-center text-[11px] text-[#6B7280]">
                   <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
