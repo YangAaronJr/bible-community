@@ -39,12 +39,14 @@ import {
 import type { HighlightColor } from "@/lib/types/database";
 import {
   BIBLE_BOOKS,
+  READING_PLAN_PRESETS,
   chapterKey,
-  getPresetPlan,
   isPresetPlanId,
   parseSharedPlan,
+  resolveTrackSequence,
   resolveUnifiedPlanSequence,
   type ChapterRef,
+  type CustomScheduleSlot,
 } from "@/lib/plans/reading-plans";
 import {
   computePlanProgress,
@@ -373,7 +375,7 @@ function ReaderContent() {
         await Promise.all([
           supabase
             .from("custom_schedules")
-            .select("id, title, books, preset_id")
+            .select("id, title, schedule_items")
             .eq("user_id", uid)
             .eq("is_active", true)
             .order("created_at", { ascending: false })
@@ -397,26 +399,29 @@ function ReaderContent() {
 
       if (!profileRow?.plan_resting) {
         if (activeSched?.id) {
-          const presetId = isPresetPlanId(activeSched.preset_id)
-            ? activeSched.preset_id
-            : null;
+          const slots = Array.isArray(activeSched.schedule_items)
+            ? (activeSched.schedule_items as unknown as CustomScheduleSlot[])
+            : [];
+          const seq: ChapterRef[] = [];
+          for (const slot of slots) {
+            seq.push(...resolveTrackSequence(slot.track));
+          }
           plans.push({
             planKey: makePlanKey("custom", activeSched.id),
             title: activeSched.title || "Custom Plan",
-            sequence: resolveUnifiedPlanSequence({
-              presetId,
-              books: activeSched.books || [],
-            }),
+            sequence: seq,
           });
         } else {
           const presetId = isPresetPlanId(profileRow?.active_plan_id)
             ? profileRow.active_plan_id
             : "nt-90";
-          const preset = getPresetPlan(presetId);
+          const preset =
+            READING_PLAN_PRESETS.find((p) => p.id === presetId) ||
+            READING_PLAN_PRESETS[0];
           plans.push({
-            planKey: makePlanKey("preset", presetId),
+            planKey: makePlanKey("preset", preset.id),
             title: preset.title,
-            sequence: resolveUnifiedPlanSequence({ presetId, books: [] }),
+            sequence: preset.sequence,
           });
         }
       }
