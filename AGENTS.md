@@ -10,6 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Project Collaboration Rules
 
+- **Read `CONTRIBUTING.md` first:** Follow the branching, Conventional Commits, migration, and verification guidelines in [`CONTRIBUTING.md`](./CONTRIBUTING.md) before making any changes.
 - **Always ask for clarification first:** Whenever requirements, scope, UI direction, or user intent are unclear or have multiple reasonable interpretations, ask the user before acting or making assumptions.
 - **Use a Pull Request workflow (`staging` → `main`):**
   - Never commit or push directly to `main` or `staging`.
