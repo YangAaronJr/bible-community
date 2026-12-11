@@ -53,12 +53,11 @@ export default function CircleDocsView({
   circle,
   members,
   currentUserId,
-  onBack,
 }: CircleDocsViewProps) {
   const [docs, setDocs] = useState<CircleDocRow[]>([]);
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [saveState, setSaveState] = useState<"saved" | "saving" | "conflict">("saved");
+  const [saveState, setSaveState] = useState<"saved" | "saving" | "conflict" | "error">("saved");
   const [conflictDoc, setConflictDoc] = useState<CircleDocRow | null>(null);
   const [creating, setCreating] = useState(false);
   const [confirmDeleteDocId, setConfirmDeleteDocId] = useState<string | null>(
@@ -137,6 +136,8 @@ export default function CircleDocsView({
       );
 
       if (error) {
+        setSaveState("error");
+        setDocError("Could not save changes. Retry or leave without saving.");
         return false;
       }
 
@@ -379,10 +380,27 @@ export default function CircleDocsView({
           } else if (payload.eventType === "DELETE") {
             const oldId = (payload.old as { id?: string })?.id;
             if (oldId) {
-              setDocs((prev) => prev.filter((d) => d.id !== oldId));
-              if (activeDocIdRef.current === oldId) {
-                setActiveDocId(null);
+              if (pendingContentRef.current?.docId === oldId) {
+                pendingContentRef.current = null;
               }
+              if (pendingTitleRef.current?.docId === oldId) {
+                pendingTitleRef.current = null;
+              }
+              if (activeDocIdRef.current === oldId) {
+                if (contentSaveTimerRef.current) {
+                  clearTimeout(contentSaveTimerRef.current);
+                  contentSaveTimerRef.current = null;
+                }
+                if (titleSaveTimerRef.current) {
+                  clearTimeout(titleSaveTimerRef.current);
+                  titleSaveTimerRef.current = null;
+                }
+                setConflictDoc(null);
+                setActiveDocId(null);
+              } else if (conflictDocIdRef.current === oldId) {
+                setConflictDoc(null);
+              }
+              setDocs((prev) => prev.filter((d) => d.id !== oldId));
             }
           }
         }
@@ -420,7 +438,9 @@ export default function CircleDocsView({
       return;
     }
     baseUpdatedAtRef.current[created.id] = created.updated_at;
-    setDocs((prev) => [created, ...prev]);
+    setDocs((prev) =>
+      prev.some((d) => d.id === created.id) ? prev : [created, ...prev]
+    );
     setActiveDocId(created.id);
   }
 
@@ -440,11 +460,30 @@ export default function CircleDocsView({
     }, 500);
   }
 
-  async function handleExitDoc() {
-    if (activeDoc) {
+  async function handleExitDoc(forceLeave = false) {
+    if (activeDoc && !forceLeave) {
       const ok = await flushPendingSave(activeDoc.id);
       if (!ok) return;
     }
+    if (activeDoc && forceLeave) {
+      if (pendingContentRef.current?.docId === activeDoc.id) {
+        pendingContentRef.current = null;
+      }
+      if (pendingTitleRef.current?.docId === activeDoc.id) {
+        pendingTitleRef.current = null;
+      }
+      if (contentSaveTimerRef.current) {
+        clearTimeout(contentSaveTimerRef.current);
+        contentSaveTimerRef.current = null;
+      }
+      if (titleSaveTimerRef.current) {
+        clearTimeout(titleSaveTimerRef.current);
+        titleSaveTimerRef.current = null;
+      }
+    }
+    setDocError(null);
+    setSaveState("saved");
+    setConfirmDeleteDocId(null);
     setConflictDoc(null);
     setActiveDocId(null);
   }
@@ -533,7 +572,7 @@ export default function CircleDocsView({
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={handleExitDoc}
+            onClick={() => void handleExitDoc()}
             className="inline-flex items-center gap-1 text-xs font-semibold text-[#4A6B5D] hover:opacity-80 cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
@@ -545,26 +584,80 @@ export default function CircleDocsView({
               className={
                 saveState === "conflict"
                   ? "text-amber-700 font-medium"
-                  : "text-[#6B7280]"
+                  : saveState === "error"
+                    ? "text-red-600 dark:text-[#E08A8A] font-medium"
+                    : "text-[#6B7280]"
               }
             >
               {saveState === "saving"
                 ? "Saving..."
                 : saveState === "conflict"
-                ? "Sync conflict"
-                : "Saved to Circle"}
+                  ? "Sync conflict"
+                  : saveState === "error"
+                    ? "Save failed"
+                    : "Saved to Circle"}
             </span>
-            <button
-              type="button"
-              onClick={() => handleDeleteDoc(activeDoc.id)}
-              title="Delete document"
-              aria-label="Delete document"
-              className="text-[#6B7280] hover:text-red-600 cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
+            {confirmDeleteDocId === activeDoc.id ? (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={deletingDocId === activeDoc.id}
+                  onClick={() => handleDeleteDoc(activeDoc.id)}
+                  className="px-2 py-0.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {deletingDocId === activeDoc.id ? "Deleting..." : "Confirm"}
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingDocId === activeDoc.id}
+                  onClick={() => setConfirmDeleteDocId(null)}
+                  className="px-1.5 py-0.5 rounded-md text-[11px] text-[#6B7280] hover:text-[#1F2937] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={deletingDocId === activeDoc.id}
+                onClick={() => setConfirmDeleteDocId(activeDoc.id)}
+                title="Delete document"
+                aria-label="Delete document"
+                className="text-[#6B7280] hover:text-red-600 disabled:opacity-50 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
+
+        {docError && (
+          <div className="rounded-xl border border-red-200 dark:border-[#4A2C2C] bg-red-50 dark:bg-[#2D1F1F] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-red-700 dark:text-[#E08A8A]">
+            <span>{docError}</span>
+            {saveState === "error" && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDocError(null);
+                    setSaveState("saving");
+                    void flushPendingSave(activeDoc.id);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#1E1E1C] border border-red-300 dark:border-[#6B3B3B] font-semibold text-red-800 dark:text-[#F3C5C5] cursor-pointer"
+                >
+                  Retry save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleExitDoc(true)}
+                  className="px-2 py-1 rounded-lg font-medium text-red-700 dark:text-[#E08A8A] underline cursor-pointer"
+                >
+                  Leave without saving
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {conflictDoc && conflictDoc.id === activeDoc.id && (
           <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
@@ -701,15 +794,6 @@ export default function CircleDocsView({
     <div className="space-y-3.5">
       <div className="flex items-center justify-between gap-2 px-0.5">
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onBack}
-            aria-label="Back to members"
-            className="text-xs font-semibold text-[#4A6B5D] hover:opacity-80 cursor-pointer"
-          >
-            ← Members
-          </button>
-          <span className="text-[#E6E1D6]">·</span>
           <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#6B7280]">
             Shared Circle Docs
           </span>
