@@ -529,7 +529,7 @@ export default function SettingsPage() {
                 }`}
               >
                 <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-2xs transition-transform ${
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-[#F3F2EE] shadow-2xs transition-transform ${
                     pushEnabled ? "translate-x-5.5" : "translate-x-1"
                   }`}
                 />
