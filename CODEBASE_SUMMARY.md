@@ -1,28 +1,28 @@
 # Bible Community (Selah) — Codebase Summary
 
-> Generated from the repository on November 16, 2026.
+> Updated from `staging` on December 11, 2026.
 
 ## 1. Project Overview & Core Philosophy
 
-**Bible Community (Selah)** is a private, grace-centered Bible reading and small-group fellowship web application. As outlined in [`PROJECT_CHARTER.md`](./PROJECT_CHARTER.md) and implemented throughout the codebase, it is built around four guiding principles:
+**Bible Community (Selah)** is a private, grace-centered Bible reading and small-group fellowship PWA. As outlined in [`PROJECT_CHARTER.md`](./PROJECT_CHARTER.md) and [`README.md`](./README.md), it is built around four guiding principles:
 
-- **Grace over Guilt:** No resetting streaks, timers, or pressure metrics; missed days never reset cumulative chapter counts, and Sabbath rest days are explicitly honored.
+- **Grace over Guilt:** No resetting streaks, timers, or pressure metrics; missed days never erase cumulative chapter counts, Sabbath rest days are honored, and users can pause ("Rest from plans") anytime.
 - **True Intimacy:** Strictly invite-only Circles capped at 12 members (no public feeds, global leaderboards, or vanity counters).
-- **Physical–Digital Harmony:** Users can check off chapters read in a physical paper Bible and upload photos of handwritten study journal pages (with optional client-side OCR for searchability).
-- **Gentle Fellowship:** Private 1-on-1 DMs, verse-anchored reflections, shared prayer cards, collaborative study docs, optional `leader` badges, and "Gentle Ring" encouragement nudges with cooldowns.
+- **Physical–Digital Harmony:** Check off chapters read in a physical paper Bible and upload photos of handwritten study journal pages (with optional client-side OCR for searchability).
+- **Gentle Fellowship:** Private 1-on-1 DMs, verse-anchored reflections, shared prayer boards with timeline updates, collaborative study docs, next-gathering RSVPs + `.ics` export, optional `leader` badges, and "Gentle Ring" nudges with a 10-minute cooldown.
 
 ---
 
 ## 2. Tech Stack & Configuration
 
 - **Framework:** Next.js `16.4.6` (App Router + Turbopack CSS loader) with React `19.3.0` and TypeScript `^5` ([`package.json`](./package.json), [`next.config.ts`](./next.config.ts), [`tsconfig.json`](./tsconfig.json)).
-- **Styling & Typography:** Tailwind CSS v4 (`@tailwindcss/turbopack` `4.3.3`), Google Fonts `Inter` (`--font-sans`) and `Newsreader` (`--font-serif` / `.font-editorial`), and `lucide-react` icons ([`src/app/layout.tsx`](./src/app/layout.tsx), [`src/app/globals.css`](./src/app/globals.css)). Includes a custom warm paper light palette (`#FAF9F6`) and harmonized warm dark mode (`.dark` `#141413`).
-- **Backend, Auth & Realtime:** Supabase (`@supabase/supabase-js` `^2.119.0`, `@supabase/ssr` `^0.12.7`) for PostgreSQL, Row-Level Security (RLS), Auth (email/password), Storage buckets, and Postgres Changes Realtime subscriptions.
+- **Styling & Typography:** Tailwind CSS v4 (`@tailwindcss/turbopack` `4.3.3`), Google Fonts `Inter` (`--font-sans`) and `Newsreader` (`--font-serif` / `.font-editorial`), and `lucide-react` icons ([`src/app/layout.tsx`](./src/app/layout.tsx), [`src/app/globals.css`](./src/app/globals.css)). Warm paper light palette (`#FAF9F6`) and harmonized dark mode (`.dark` `#141413`) with Light / Dark / System live sync.
+- **Backend, Auth & Realtime:** Supabase (`@supabase/supabase-js` `^2.119.0`, `@supabase/ssr` `^0.12.7`) for PostgreSQL, Row-Level Security (RLS), Auth (email/password + password recovery), Storage buckets, and Postgres Changes Realtime subscriptions.
 - **Rich Text Collaborative Docs:** TipTap v3 (`@tiptap/react`, `@tiptap/starter-kit`, `@tiptap/extension-task-list`, `@tiptap/extension-task-item`).
 - **Client-Side OCR:** `tesseract.js` (`^7.0.0`) for extracting searchable text from uploaded handwritten notebook photos in the browser.
 - **Web Push Notifications:** `web-push` (`^4.0.0`) on the server with VAPID keys and a service worker at [`public/sw.js`](./public/sw.js).
 - **External Bible Text APIs:** Primary fetch from `https://bible.helloao.org/api/...` with automatic fallback to `https://bible-api.com/...` ([`src/lib/bible/bible-api.ts`](./src/lib/bible/bible-api.ts)).
-- **Session Proxy & Deployment:** Next.js session refresh proxy in [`src/proxy.ts`](./src/proxy.ts) calling `updateSession` ([`src/lib/supabase/middleware.ts`](./src/lib/supabase/middleware.ts)); Vercel auto-deployment on `main` is disabled in [`vercel.json`](./vercel.json).
+- **Session Proxy, Testing & Deployment:** Next.js 16 session refresh proxy in [`src/proxy.ts`](./src/proxy.ts) calling `updateSession` ([`src/lib/supabase/middleware.ts`](./src/lib/supabase/middleware.ts)); Vitest v4 (`npm test`, 22 test files / 146 unit & route tests); Vercel auto-deployments enabled for both `main` and `staging` in [`vercel.json`](./vercel.json).
 
 ---
 
@@ -30,98 +30,59 @@
 
 ### App Router Pages & API Routes
 | Route | File | Access | Purpose |
-|---|---|---|---|
-| `/` | [`src/app/page.tsx`](./src/app/page.tsx) | Public / Enhanced when signed in | **Daily Snapshot:** Circular plan progress ring, today's next reading (preset, Morning/Evening split schedule, or Sabbath Rest card), **Read in App** / **Physical Bible** toggle, and **Today's Updates** (active prayers, 24h DMs, group messages, and verse notes). |
+| --- | --- | --- | --- |
+| `/` | [`src/app/page.tsx`](./src/app/page.tsx) | Public / Enhanced when signed in | **Daily Home Snapshot** (`HomeClient`): combined Personal + Circle reading carousel, circular plan progress ring, per-source Physical Bible checkoff, Plan Completed / Resting / Sabbath Rest cards, and real-time updates feed. |
 | `/today` | [`src/app/today/page.tsx`](./src/app/today/page.tsx) | Redirect | Server redirect to `/`. |
-| `/login` | [`src/app/login/page.tsx`](./src/app/login/page.tsx) | Public | Email/password Sign In & Create Account (auto-upserts `profiles`). |
-| `/reader` | [`src/app/reader/page.tsx`](./src/app/reader/page.tsx) | Public / Notes & progress when signed in | Distraction-free Scripture reader (`?book=...&chapter=...`). |
-| `/plans` | [`src/app/plans/page.tsx`](./src/app/plans/page.tsx) | Client auth redirect | Preset plans, saved custom schedules, custom split-schedule builder, and manual chapter jumper. |
-| `/journey` | [`src/app/journey/page.tsx`](./src/app/journey/page.tsx) | Client auth redirect | Private cumulative reading stats, Grace Milestones path, and 66-book progress grid. |
-| `/circle` | [`src/app/circle/page.tsx`](./src/app/circle/page.tsx) | Server auth redirect | **Circles Directory** (`CircleDirectory`) listing joined circles, with slide-up drawers to create or join via invite code. |
-| `/circles/[id]` | [`src/app/circles/[id]/page.tsx`](./src/app/circles/[id]/page.tsx) | Server auth redirect | **Circle Workspace** (`CircleWorkspace`) with member strip, Inbox, Group Chat, DMs, Prayer, and Docs. |
-| `/circles/[id]/settings` | [`src/app/circles/[id]/settings/page.tsx`](./src/app/circles/[id]/settings/page.tsx) | Server auth redirect | **Circle Settings** (`CircleSettingsView`) for avatar upload, renaming, invite code copying, and shared reading plan sync. |
-| `/settings` | [`src/app/settings/page.tsx`](./src/app/settings/page.tsx) | Client auth redirect | Personal profile photo & display name, Light/Dark/System theme selector, Web Push Ring notification toggle, and Sign Out. |
-| `/api/rings/notify` | [`src/app/api/rings/notify/route.ts`](./src/app/api/rings/notify/route.ts) | Authenticated `POST` | Fetches recipient push subscriptions via `get_ring_push_subscriptions` RPC and sends Web Push payloads via `web-push`. |
-
-### Core Components & Libraries
-- **UI Navigation:** [`src/components/ui/Navbar.tsx`](./src/components/ui/Navbar.tsx) (top bar with theme toggle & profile chip; 4-tab bottom navigation: Home, Reader, Circles, Journey).
-- **Reader Components:** [`ReaderSelectorSheet.tsx`](./src/components/reader/ReaderSelectorSheet.tsx), [`VerseNotesDrawer.tsx`](./src/components/reader/VerseNotesDrawer.tsx).
-- **Circle Components:** [`CircleDirectory.tsx`](./src/components/circle/CircleDirectory.tsx), [`CircleWorkspace.tsx`](./src/components/circle/CircleWorkspace.tsx), [`CircleFeed.tsx`](./src/components/circle/CircleFeed.tsx), [`DirectMessageDrawer.tsx`](./src/components/circle/DirectMessageDrawer.tsx), [`CirclePrayerSection.tsx`](./src/components/circle/CirclePrayerSection.tsx), [`CircleDocsView.tsx`](./src/components/circle/CircleDocsView.tsx), [`CircleSettingsView.tsx`](./src/components/circle/CircleSettingsView.tsx), [`CircleManager.tsx`](./src/components/circle/CircleManager.tsx) (legacy/alternate component whose `CircleInfo` and `CircleMemberProfile` types are shared).
-- **Libraries & Types:**
-  - [`src/lib/bible/bible-api.ts`](./src/lib/bible/bible-api.ts)
-  - [`src/lib/plans/reading-plans.ts`](./src/lib/plans/reading-plans.ts)
-  - [`src/lib/notifications/push-client.ts`](./src/lib/notifications/push-client.ts)
-  - [`src/lib/supabase/client.ts`](./src/lib/supabase/client.ts), [`server.ts`](./src/lib/supabase/server.ts), [`middleware.ts`](./src/lib/supabase/middleware.ts)
-  - [`src/lib/types/database.ts`](./src/lib/types/database.ts)
+| `/login` | [`src/app/login/page.tsx`](./src/app/login/page.tsx) | Public | Email/password Sign In, Sign Up, and password reset request. |
+| `/reset-password` | [`src/app/reset-password/page.tsx`](./src/app/reset-password/page.tsx) | Auth recovery | Password update flow after `/auth/callback`. |
+| `/auth/callback` | [`src/app/auth/callback/route.ts`](./src/app/auth/callback/route.ts) | `GET` Route Handler | Exchanges Supabase auth code / OTP token hash and redirects safely. |
+| `/onboarding` | [`src/app/onboarding/page.tsx`](./src/app/onboarding/page.tsx) | Client auth | First-run `OnboardingWizard` (profile, reading plan, circle/friends, push reminders). |
+| `/reader` | [`src/app/reader/page.tsx`](./src/app/reader/page.tsx) | Public / Enhanced when signed in | Distraction-free Scripture reader (`?book=...&chapter=...&verse=...`), highlights, bookmarks, share/copy tray, and verse-anchored reflections. |
+| `/plans` | [`src/app/plans/page.tsx`](./src/app/plans/page.tsx) | Client auth redirect | Active plan progress, `NewPlanFlow` wizard, saved plans, Sabbath rest days, restart/rest controls, Circle plan sync, and completed plan history. |
+| `/journey` | [`src/app/journey/page.tsx`](./src/app/journey/page.tsx) | Client auth redirect | Private **Waystone Trail**, searchable **Notes** view, and **Saved** highlights/bookmarks (`?tab=trail\|notes\|saved`). |
+| `/social` | [`src/app/social/page.tsx`](./src/app/social/page.tsx) | Server auth redirect | **Social Hub** (`SocialHub`): Circles list, create/join Circle drawers, Friends list, friend-code requests, and DM shortcuts. |
+| `/circle` | [`src/app/circle/page.tsx`](./src/app/circle/page.tsx) | Redirect | Redirects to `/social`. |
+| `/circles/[id]` | [`src/app/circles/[id]/page.tsx`](./src/app/circles/[id]/page.tsx) | Server auth redirect | **Circle Workspace** (`CircleWorkspace`) with Home (`CircleHomeView` + `NextGatheringCard`), Group Chat (`ChatThread`), Prayer (`CirclePrayerSection`), and Docs (`CircleDocsView`). |
+| `/circles/[id]/settings` | [`src/app/circles/[id]/settings/page.tsx`](./src/app/circles/[id]/settings/page.tsx) | Server auth redirect | **Circle Settings** (`CircleSettingsView`) for avatar, rename, invite code, shared reading plan, member management, and `leave_circle`. |
+| `/dm/[friendshipId]` | [`src/app/dm/[friendshipId]/page.tsx`](./src/app/dm/[friendshipId]/page.tsx) | Server auth redirect | Private 1-on-1 DM room (`FriendDmRoom` + `ChatThread`). |
+| `/members/[id]` | [`src/app/members/[id]/page.tsx`](./src/app/members/[id]/page.tsx) | Server auth redirect | Member profile (`MemberProfileView`): shared circles, friend actions, Ring button, active prayers, and 72h reflections. |
+| `/settings` | [`src/app/settings/page.tsx`](./src/app/settings/page.tsx) | Client auth redirect | Profile photo & display name, Light/Dark/System theme selector, Web Push toggle, and Sign Out (with device push cleanup). |
+| `/manifest.webmanifest` | [`src/app/manifest.ts`](./src/app/manifest.ts) | Public | Dynamic PWA Web App Manifest. |
+| `/api/notifications/push` | [`src/app/api/notifications/push/route.ts`](./src/app/api/notifications/push/route.ts) | Authenticated `POST` | Sends Web Push for DMs, Circle messages, replies, prayer requests, and prayer updates, and prunes 404/410 stale endpoints. |
+| `/api/rings/notify` | [`src/app/api/rings/notify/route.ts`](./src/app/api/rings/notify/route.ts) | Authenticated `POST` | Sends Web Push payloads for Gentle Rings and prunes stale endpoints. |
 
 ---
 
-## 4. Current Features Breakdown
-
-### Scripture Reader & Verse-Anchored Notes
-- **4 Translations:** **BSB** (default), **WEB**, **KJV**, and **ASV**, with USFM book-ID mapping for HelloAO, single-chapter range handling for `bible-api.com` (`Obadiah`, `Philemon`, `2 John`, `3 John`, `Jude`), and in-memory + `sessionStorage` caching.
-- **Custom Drawers:** Dark-mode-compatible bottom-sheet/modal pickers (`ReaderSelectorSheet`) for Book (searchable + All/OT/NT filter), Chapter grid, and Translation.
-- **Dual Completion Tracking:** Floating bottom bar lets users toggle chapter completion digitally (`read_in_physical_bible = false`) or via a physical Bible (`read_in_physical_bible = true`).
-- **Verse Notes:** Tapping any verse opens `VerseNotesDrawer` for the active Circle, allowing verse-range notes (`verse_start`–`verse_end`) with an optional toggle to cross-post the note and verse quote to the Circle group chat.
-
-### Reading Plans & Custom Schedules
-- **Preset Plans:** *New Testament in 90 Days* (260 chapters, 3/day) and *Gospels + Psalms* (239 chapters interleaved, 2/day).
-- **Custom Schedule Builder:** Supports Morning and optional Evening tracks (`OT`, `NT`, `Gospels`, `PsalmsProverbs`), chapters-per-day (`1`–`3`), and multi-select **Sabbath Rest Days** (`rest_days`).
-- **Manual Chapter Jumper:** Open any of the 66 canonical books/chapters in the reader or toggle physical-Bible completion directly.
-
-### Private Journey & Grace Milestones
-- Strictly private to the signed-in user (`reading_progress` RLS).
-- Displays cumulative totals: chapters read (of 1,189), books completed (of 66), and chapters read in a paper Bible.
-- Visual stepping-stone **Grace Milestones** (`1`, `10`, `1 book`, `50`, `100`, `260` chapters) and a filterable (`ALL` / `NT` / `OT`) book-by-book progress grid.
-
-### Multi-Circle Hub & Fellowship Communication
-- **Circles Directory:** Create circles (generates a 6-character invite code, max 12 members, optional `leader` badge) or join via `join_circle_by_code` RPC.
-- **Workspace Inbox (`CircleWorkspace`):** Horizontal member avatar strip (green indicator for voluntary 24h reflections, 15-minute soft sage halo for incoming Rings, and slide-up Member Card drawer), member search filter, Pinned Circle Thread card, and 1-on-1 DM peer list sorted by recent activity.
-- **Group Chat & Notebook OCR (`CircleFeed`):** Live Supabase Realtime chat supporting standard text bubbles, `[Prayer]` cards (with local "Praying for you" state), `Reflection —` verse cards, threaded replies (`parent_id`), photo uploads to `notebook-uploads`, optional client-side `tesseract.js` OCR extraction (`ocr_text`), and keyword search across message content, author names, and extracted OCR text.
-- **1-on-1 Private DMs (`DirectMessageDrawer`):** Realtime private chat (`recipient_id` set) with a quick Ring button.
-- **Prayer Board (`CirclePrayerSection`):** Dedicated prayer tab with Realtime updates on `prayer_requests` and `prayer_responses`, "Pray for [Name]" / "Praying for you" toggles showing member avatars/names (without vanity counters), and "Mark Answered" / "Reopen" controls for authors.
-- **Shared Circle Docs (`CircleDocsView`):** Multi-document TipTap rich-text editor (`H1`, `H2`, bold, italic, bullet lists, interactive task checklists) with debounced auto-save and Realtime sync across circle members.
-- **Gentle Rings & Web Push:** Sends encouragement nudges enforced by a **10-minute cooldown** in the database (`check_ring_cooldown` trigger) and triggers best-effort Web Push notifications via `/api/rings/notify`.
-
----
-
-## 5. Data Storage Structure
+## 4. Data Storage Structure
 
 ### Supabase PostgreSQL Schema
-Defined across migrations [`001`](./supabase/migrations/001_initial_schema.sql) – [`005`](./supabase/migrations/005_multi_circle_hub.sql) and typed in [`src/lib/types/database.ts`](./src/lib/types/database.ts).
+Defined across ordered migrations [`001`](./supabase/migrations/001_initial_schema.sql) – [`022`](./supabase/migrations/022_notification_privacy_and_indexes.sql) and typed in [`src/lib/types/database.ts`](./src/lib/types/database.ts).
 
-| Table | Purpose & Key Columns | RLS Policies, Triggers & Realtime |
-|---|---|---|
-| `profiles` | `id` (PK → `auth.users`), `display_name`, `avatar_url`, `created_at` | Readable by authenticated users; self-insert/update. Auto-populated by `handle_new_user()` trigger on `auth.users` insert. |
-| `circles` | `id`, `name`, `invite_code` (unique), `created_by`, `max_members` (2–12), `avatar_url`, `shared_plan_id`, `created_at` | Viewable/updatable by creator or circle members (`is_circle_member(id)`). |
-| `circle_members` | Composite PK `(circle_id, user_id)`, `role` (`'member' \| 'leader'`), `joined_at` | Viewable by circle members; members can update their own role or leave; creators can add/update/remove. |
-| `reading_progress` | `id`, `user_id`, `book`, `chapter`, `read_in_physical_bible`, `completed_at`; unique `(user_id, book, chapter)` | **Strictly private** (`auth.uid() = user_id` for all operations). |
-| `verse_notes` | `id`, `circle_id`, `user_id`, `book`, `chapter`, `verse_start`, `verse_end`, `content`, `created_at` | Readable/insertable by circle members; update/delete restricted to author. |
-| `messages` | `id`, `circle_id`, `sender_id`, `recipient_id` (`NULL` = group feed, non-null = 1-on-1 DM), `parent_id` (self-FK for replies), `content`, `image_url`, `ocr_text`, `created_at` | Group messages readable by circle members; DMs readable only by `sender_id` or `recipient_id`. Update/delete restricted to `sender_id`. **Realtime enabled.** |
-| `rings` | `id`, `circle_id`, `sender_id`, `recipient_id`, `message`, `created_at` | Readable only by `sender_id` or `recipient_id`. `enforce_ring_cooldown` trigger blocks duplicate rings within 10 minutes (updated from 24h in `002`). **Realtime enabled.** |
-| `prayer_requests` | `id`, `circle_id`, `user_id`, `content`, `is_answered`, `created_at` | Viewable/insertable by circle members; update/delete restricted to author. **Realtime enabled.** |
-| `prayer_responses` | Composite PK `(prayer_id, user_id)`, `created_at` | Viewable/insertable by members of parent prayer's circle; delete restricted to `user_id`. **Realtime enabled.** |
-| `custom_schedules` | `id`, `user_id`, `title`, `rest_days` (`int[]`), `schedule_items` (`jsonb`), `is_active`, `created_at` | **Strictly private** (`auth.uid() = user_id` for all operations). |
-| `circle_docs` | `id`, `circle_id`, `title`, `content` (HTML), `updated_by`, `updated_at`, `created_at` | Full CRUD for circle members (`is_circle_member(circle_id)`). **Realtime enabled.** |
-| `push_subscriptions` | `id`, `user_id`, `endpoint` (unique), `p256dh`, `auth`, `created_at` | **Strictly private** (`auth.uid() = user_id`); fellow members' endpoints are accessed only via `SECURITY DEFINER` RPC `get_ring_push_subscriptions(p_circle_id, p_recipient_id)`. |
-
-### Database RPCs (`SECURITY DEFINER`)
-- `is_circle_member(target_circle_id)` — Anti-recursion membership check used across RLS policies.
-- `join_circle_by_code(code)` — Case-insensitive invite lookup that enforces `max_members` capacity (up to 12) and inserts membership.
-- `get_ring_push_subscriptions(p_circle_id, p_recipient_id)` — Safely retrieves push keys when both caller and recipient belong to `p_circle_id`.
+| Table | Purpose & Key Columns | RLS, Triggers & Realtime |
+| --- | --- | --- |
+| `profiles` | `id` (PK → `auth.users`), `display_name`, `avatar_url`, `friend_code`, `active_plan_id`, `plan_resting`, `onboarding_completed` | Readable by authenticated users; self-insert/update. Auto-populated by `handle_new_user()`. |
+| `circles` | `id`, `name`, `invite_code` (unique), `created_by`, `max_members` (2–12), `avatar_url`, `shared_plan_id` | Viewable/updatable by members (`is_circle_member`); `created_by` guarded by `BEFORE UPDATE` trigger (`021`); delete restricted to admins. |
+| `circle_members` | Composite PK `(circle_id, user_id)`, `role` (`'member' \| 'leader'`), `joined_at` | INSERT restricted to circle creator on creation (all other joins via `join_circle_by_code` with `FOR UPDATE`); UPDATE restricted to active admins (`021`). |
+| `friendships` | `id`, `requester_id`, `addressee_id`, `status` (`'pending' \| 'accepted'`) | Viewable by participants; INSERT requires `status = 'pending'` (`021`); addressee accepts via UPDATE. **Realtime enabled.** |
+| `reading_progress` | `id`, `user_id`, `book`, `chapter`, `read_in_physical_bible`, `completed_at` | **Strictly private** (`auth.uid() = user_id`) lifetime chapter history. |
+| `plan_chapter_progress` | `user_id`, `plan_key`, `book`, `chapter`, `completed_at` | **Strictly private** per-plan progress (`preset:*`, `custom:*`, `circle:*`). |
+| `plan_completions` | `id`, `user_id`, `plan_key`, `plan_title`, `total_chapters`, `completed_at` | **Strictly private** archive of completed plans. |
+| `custom_schedules` | `id`, `user_id`, `title`, `rest_days`, `schedule_items` (`jsonb`), `is_active` | **Strictly private** (`auth.uid() = user_id`). |
+| `verse_highlights` / `verse_bookmarks` | `user_id`, `book`, `chapter`, `verse` / `verse_start`–`verse_end`, `color` | **Strictly private** (`auth.uid() = user_id`). |
+| `verse_notes` | `id`, `user_id`, `book`, `chapter`, `verse_start`, `verse_end`, `content`, `visibility`, `target_circle_ids` | Owner or targeted friends/circle members within 72h; INSERT/UPDATE verifies membership in `target_circle_ids` (`021`). |
+| `messages` | `id`, `circle_id`, `friendship_id`, `sender_id`, `recipient_id`, `parent_id`, `prayer_request_id`, `content`, `image_url`, `ocr_text` | Circle members or DM participants; scope columns immutable on UPDATE (`021`). **Realtime enabled.** |
+| `prayer_requests` / `prayer_responses` / `prayer_updates` | Circle prayer cards (`expires_at`, `is_answered`), "Praying for you" taps, and timeline updates | Scoped to circle members; `prayer_requests` scope immutable on UPDATE (`021`). **Realtime enabled.** |
+| `circle_docs` | `id`, `circle_id`, `title`, `content` (HTML), `updated_by`, `updated_at` | Full CRUD for circle members with optimistic-concurrency conflict handling. **Realtime enabled.** |
+| `circle_gatherings` / `circle_gathering_rsvps` | Next Gathering title, `starts_at`, `duration_minutes`, `location`, `meeting_url`, `recurrence`, and RSVPs (`going`, `maybe`, `cant_make_it`) | Scoped to circle members (`019`). |
+| `rings` | `id`, `circle_id`, `sender_id`, `recipient_id`, `message`, `created_at` | `enforce_ring_cooldown` trigger enforces 10-minute cooldown. **Realtime enabled.** |
+| `notifications` / `user_read_states` | Granular in-app notifications and per-scope read cursors | Strictly private to `user_id`; notification triggers verify active membership (`020`, `022`). **Realtime enabled.** |
+| `push_subscriptions` | `id`, `user_id`, `endpoint` (unique), `p256dh`, `auth` | Strictly private to `user_id`; reassigned safely via `claim_push_subscription` RPC (`020`, `022`). |
 
 ### Supabase Storage Buckets
-- `notebook-uploads` — Notebook reflection photos (authenticated read/insert; folder-scoped `{userId}/...` update/delete).
-- `avatars` — User profile avatars (public read; folder-scoped `{userId}/...` insert/update/delete).
-- `circle-avatars` — Circle group avatars (public read; authenticated insert/update/delete).
+- `notebook-uploads` — **Private** bucket (signed URLs only; folder-scoped `{userId}/...` writes, `008`).
+- `avatars` — User profile avatars (public read; folder-scoped `{userId}/...` writes).
+- `circle-avatars` — Circle group avatars (public read; circle member writes).
 
 ### Browser Storage (`localStorage` / `sessionStorage`)
-- `localStorage`: `theme_preference` (`"light" | "dark" | "system"`), `selected_reading_plan` (`"nt-90" | "gospels-psalms"`), `active_circle_id`, `selah_bible_translation` (`"BSB" | "WEB" | "KJV" | "ASV"`).
+- `localStorage` (guarded via `src/lib/storage/safe-storage.ts` & theme helpers): `theme_preference`, `selected_reading_plan`, `active_circle_id`, `selah_bible_translation`, `bible-community-chat-text-scale`, and per-circle/DM `last_read` fallback cursors.
 - `sessionStorage`: `bible_v3_<translation>_<book>_<chapter>` chapter text cache.
-
----
-
-## 6. Notable Codebase Observations
-- **Unused / Legacy Component:** [`src/components/circle/CircleManager.tsx`](./src/components/circle/CircleManager.tsx) is not currently rendered by any route (superseded by `CircleDirectory.tsx` and `CircleWorkspace.tsx`), though its exported interfaces `CircleInfo` and `CircleMemberProfile` are imported across circle components.
-- **Design Reference:** [`docs/ui-reference.html`](./docs/ui-reference.html) is a 1,779-line standalone HTML/Tailwind interactive mobile spec (`390 × 844`) used as the visual prototype for the fellowship UI.
-- **Doc vs. Code Cooldown:** [`PROJECT_CHARTER.md`](./PROJECT_CHARTER.md) mentions 24-hour Ring cooldowns, while migration [`002_wave1_realtime_and_rings.sql`](./supabase/migrations/002_wave1_realtime_and_rings.sql) and the UI components enforce a 10-minute cooldown.
