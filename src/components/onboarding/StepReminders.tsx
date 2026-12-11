@@ -5,7 +5,9 @@ import { BellOff, BellRing, Check, Loader2, Share } from "lucide-react";
 import {
   arrayBufferToBase64,
   getPushSupportInfo,
+  isDevicePushEnabledForUser,
   type PushSupportStatus,
+  saveDevicePushSubscription,
   urlBase64ToUint8Array,
 } from "@/lib/notifications/push-client";
 import { createClient } from "@/lib/supabase/client";
@@ -38,11 +40,10 @@ export default function StepReminders({ userId }: StepRemindersProps) {
         return;
       }
 
-      navigator.serviceWorker
-        .getRegistration("/sw.js")
-        .then((reg) => reg?.pushManager.getSubscription())
-        .then((sub) => {
-          if (active && sub) setEnabled(true);
+      const supabase = createClient();
+      isDevicePushEnabledForUser(supabase as never, userId)
+        .then((isEnabled) => {
+          if (active) setEnabled(isEnabled);
         })
         .catch(() => {});
     });
@@ -50,7 +51,7 @@ export default function StepReminders({ userId }: StepRemindersProps) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [userId]);
 
   async function handleEnablePush() {
     if (supportStatus !== "supported" || busy) return;
@@ -91,14 +92,14 @@ export default function StepReminders({ userId }: StepRemindersProps) {
         throw new Error("Browser returned an incomplete push subscription.");
       }
 
-      const { error } = await supabase.from("push_subscriptions").upsert(
+      const { error } = await saveDevicePushSubscription(
+        supabase as never,
+        userId,
         {
-          user_id: userId,
           endpoint: subscription.endpoint,
           p256dh,
           auth,
-        },
-        { onConflict: "endpoint" }
+        }
       );
       if (error) throw error;
 

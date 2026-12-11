@@ -838,6 +838,10 @@ export type Database = {
         Args: { p_endpoints: string[] };
         Returns: number;
       };
+      claim_push_subscription: {
+        Args: { p_endpoint: string; p_p256dh: string; p_auth: string };
+        Returns: undefined;
+      };
     };
     Enums: {
       [_ in never]: never;

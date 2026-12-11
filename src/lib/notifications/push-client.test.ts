@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { getPushSupportInfo, isIosDevice } from "./push-client";
+import { describe, expect, it, vi } from "vitest";
+import {
+  cleanupDevicePushSubscription,
+  getPushSupportInfo,
+  isDevicePushEnabledForUser,
+  isIosDevice,
+  saveDevicePushSubscription,
+  type PushDbClient,
+} from "./push-client";
 
 describe("push-client", () => {
   describe("isIosDevice", () => {
@@ -141,6 +148,84 @@ describe("push-client", () => {
           maxTouchPoints: 0,
         })
       ).toEqual({ status: "unsupported", permission: "unsupported" });
+    });
+  });
+
+  describe("device push ownership & sign-out cleanup", () => {
+    it("returns false when browser has a subscription owned by a different user", async () => {
+      const maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+      const eqEndpoint = vi.fn().mockReturnValue({ maybeSingle });
+      const eqUser = vi.fn().mockReturnValue({ eq: eqEndpoint });
+      const db = {
+        from: vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ eq: eqUser }) }),
+        rpc: vi.fn(),
+      } as unknown as PushDbClient;
+
+      const enabled = await isDevicePushEnabledForUser(
+        db,
+        "user-b",
+        async () => ({ endpoint: "https://push.example/shared-device" })
+      );
+
+      expect(enabled).toBe(false);
+      expect(eqUser).toHaveBeenCalledWith("user_id", "user-b");
+      expect(eqEndpoint).toHaveBeenCalledWith(
+        "endpoint",
+        "https://push.example/shared-device"
+      );
+    });
+
+    it("claims push subscription via RPC and falls back to upsert only if RPC is missing", async () => {
+      const upsert = vi.fn().mockResolvedValue({ error: null });
+      const rpc = vi.fn().mockResolvedValue({ error: null });
+      const db = {
+        from: vi.fn().mockReturnValue({ upsert }),
+        rpc,
+      } as unknown as PushDbClient;
+
+      const res = await saveDevicePushSubscription(db, "user-b", {
+        endpoint: "https://push.example/ep",
+        p256dh: "key",
+        auth: "auth",
+      });
+
+      expect(res.error).toBeNull();
+      expect(rpc).toHaveBeenCalledWith("claim_push_subscription", {
+        p_endpoint: "https://push.example/ep",
+        p_p256dh: "key",
+        p_auth: "auth",
+      });
+      expect(upsert).not.toHaveBeenCalled();
+
+      rpc.mockResolvedValueOnce({
+        error: { message: "function public.claim_push_subscription does not exist" },
+      });
+      const fallbackRes = await saveDevicePushSubscription(db, "user-b", {
+        endpoint: "https://push.example/ep",
+        p256dh: "key",
+        auth: "auth",
+      });
+      expect(fallbackRes.error).toBeNull();
+      expect(upsert).toHaveBeenCalledTimes(1);
+    });
+
+    it("deletes DB row and unsubscribes browser PushSubscription on sign-out", async () => {
+      const eqEndpoint = vi.fn().mockResolvedValue({ error: null });
+      const eqUser = vi.fn().mockReturnValue({ eq: eqEndpoint });
+      const unsubscribe = vi.fn().mockResolvedValue(true);
+      const db = {
+        from: vi.fn().mockReturnValue({ delete: vi.fn().mockReturnValue({ eq: eqUser }) }),
+        rpc: vi.fn(),
+      } as unknown as PushDbClient;
+
+      await cleanupDevicePushSubscription(db, "user-a", async () => ({
+        endpoint: "https://push.example/ep",
+        unsubscribe,
+      }));
+
+      expect(eqUser).toHaveBeenCalledWith("user_id", "user-a");
+      expect(eqEndpoint).toHaveBeenCalledWith("endpoint", "https://push.example/ep");
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
     });
   });
 });

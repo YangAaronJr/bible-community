@@ -1,3 +1,5 @@
+import { cleanVapidKey } from "./vapid";
+
 export type PushSupportStatus =
   | "supported"
   | "ios-install-required"
@@ -84,8 +86,9 @@ export function getPushSupportInfo(env?: PushSupportEnv): PushSupportInfo {
 }
 
 export function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
-  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const cleaned = cleanVapidKey(base64String);
+  const padding = "=".repeat((4 - (cleaned.length % 4)) % 4);
+  const base64 = (cleaned + padding).replace(/-/g, "+").replace(/_/g, "/");
   const rawData = window.atob(base64);
   const buffer = new ArrayBuffer(rawData.length);
   const outputArray = new Uint8Array(buffer);
@@ -138,4 +141,140 @@ export function triggerEventPush(params: {
   }).catch(() => {
     // Web Push delivery is best-effort and should never block messaging UX
   });
+}
+
+export interface PushDbClient {
+  from: (table: "push_subscriptions") => {
+    select: (columns: string) => {
+      eq: (col: string, val: string) => {
+        eq: (col: string, val: string) => {
+          maybeSingle: () => Promise<{ data: unknown; error: unknown }>;
+        };
+      };
+    };
+    delete: () => {
+      eq: (col: string, val: string) => {
+        eq: (col: string, val: string) => Promise<{ error: unknown }>;
+      };
+    };
+    upsert: (
+      values: { user_id: string; endpoint: string; p256dh: string; auth: string },
+      options: { onConflict: string }
+    ) => Promise<{ error: unknown }>;
+  };
+  rpc: (
+    fn: "claim_push_subscription",
+    args: { p_endpoint: string; p_p256dh: string; p_auth: string }
+  ) => Promise<{ error: unknown }>;
+}
+
+/**
+ * Checks whether the current browser PushSubscription is actively registered
+ * in `push_subscriptions` for the currently signed-in user.
+ */
+export async function isDevicePushEnabledForUser(
+  supabase: PushDbClient,
+  userId: string,
+  getSubscription?: () => Promise<{ endpoint: string } | null>
+): Promise<boolean> {
+  try {
+    const sub = getSubscription
+      ? await getSubscription()
+      : typeof navigator !== "undefined" && "serviceWorker" in navigator
+        ? await navigator.serviceWorker
+            .getRegistration("/sw.js")
+            .then((reg) => reg?.pushManager.getSubscription() ?? null)
+        : null;
+
+    if (!sub?.endpoint) return false;
+
+    const { data, error } = await supabase
+      .from("push_subscriptions")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("endpoint", sub.endpoint)
+      .maybeSingle();
+
+    return !error && Boolean(data);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Saves or reassigns a device push subscription to the currently signed-in user
+ * using `claim_push_subscription` (falling back to upsert if migration 020 is not yet applied).
+ */
+export async function saveDevicePushSubscription(
+  supabase: PushDbClient,
+  userId: string,
+  params: { endpoint: string; p256dh: string; auth: string }
+): Promise<{ error: unknown }> {
+  const { error: rpcError } = await supabase.rpc("claim_push_subscription", {
+    p_endpoint: params.endpoint,
+    p_p256dh: params.p256dh,
+    p_auth: params.auth,
+  });
+
+  if (!rpcError) return { error: null };
+
+  // Fallback for environments where migration 020 has not yet been run
+  const rpcMsg =
+    typeof rpcError === "object" && rpcError && "message" in rpcError
+      ? String((rpcError as { message?: unknown }).message ?? "")
+      : "";
+  if (
+    rpcMsg.includes("claim_push_subscription") &&
+    (rpcMsg.includes("does not exist") || rpcMsg.includes("schema cache"))
+  ) {
+    return supabase.from("push_subscriptions").upsert(
+      {
+        user_id: userId,
+        endpoint: params.endpoint,
+        p256dh: params.p256dh,
+        auth: params.auth,
+      },
+      { onConflict: "endpoint" }
+    );
+  }
+
+  return { error: rpcError };
+}
+
+/**
+ * Best-effort cleanup of the current browser's PushSubscription on sign-out so
+ * private notifications never leak to the next person using the same device.
+ */
+export async function cleanupDevicePushSubscription(
+  supabase: PushDbClient,
+  userId: string | null,
+  getSubscription?: () => Promise<{
+    endpoint: string;
+    unsubscribe: () => Promise<boolean>;
+  } | null>
+): Promise<void> {
+  try {
+    const sub = getSubscription
+      ? await getSubscription()
+      : typeof navigator !== "undefined" && "serviceWorker" in navigator
+        ? await navigator.serviceWorker
+            .getRegistration("/sw.js")
+            .then((reg) => reg?.pushManager.getSubscription() ?? null)
+        : null;
+
+    if (!sub) return;
+
+    if (userId && sub.endpoint) {
+      await supabase
+        .from("push_subscriptions")
+        .delete()
+        .eq("user_id", userId)
+        .eq("endpoint", sub.endpoint)
+        .catch(() => {});
+    }
+
+    await sub.unsubscribe().catch(() => {});
+  } catch {
+    // Best-effort cleanup should never block sign-out
+  }
 }
