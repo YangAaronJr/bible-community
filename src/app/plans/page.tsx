@@ -20,6 +20,7 @@ import {
 import Navbar from "@/components/ui/Navbar";
 import QuietPageHeader from "@/components/ui/QuietPageHeader";
 import NewPlanFlow, { type NewPlanResult } from "@/components/plans/NewPlanFlow";
+import { safeGetStorageItem, safeSetStorageItem } from "@/lib/storage/safe-storage";
 import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/types/database";
 import {
@@ -150,15 +151,12 @@ export default function PlansPage() {
     } = await supabase.auth.getUser();
 
     if (!user) {
-      router.push("/login");
+      router.replace("/login");
       return;
     }
     setUserId(user.id);
 
-    const saved =
-      typeof window !== "undefined"
-        ? localStorage.getItem("selected_reading_plan")
-        : null;
+    const saved = safeGetStorageItem("selected_reading_plan");
     if (saved === "nt-90" || saved === "gospels-psalms") {
       setPlanId(saved);
     }
@@ -264,9 +262,7 @@ export default function PlansPage() {
     options?: { countPreviouslyRead?: boolean }
   ) {
     setPlanId(id);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("selected_reading_plan", id);
-    }
+    safeSetStorageItem("selected_reading_plan", id);
     if (userId) {
       const supabase = createClient();
       const ops: PromiseLike<unknown>[] = [

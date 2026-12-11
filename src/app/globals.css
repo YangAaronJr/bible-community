@@ -62,7 +62,7 @@ body {
 }
 
 /* Warm Dark Mode Palette Harmonization across all screens */
-.dark .bg-\[\#FAF9F6\] {
+.dark .bg-\[\#FAF9F6\]:not([class*="dark:bg-"]) {
   background-color: #141413 !important;
 }
 .dark .bg-\[\#FAF9F6\]\/95 {
@@ -72,8 +72,8 @@ body {
 .dark .bg-\[\#FFFFFF\]:not([class*="dark:bg-"]) {
   background-color: #1E1E1C !important;
 }
-.dark .bg-\[\#F4F1EA\],
-.dark .bg-\[\#F3EFEA\],
+.dark .bg-\[\#F4F1EA\]:not([class*="dark:bg-"]),
+.dark .bg-\[\#F3EFEA\]:not([class*="dark:bg-"]),
 .dark .hover\:bg-\[\#FAF9F6\]:hover,
 .dark .hover\:bg-\[\#FCFBF8\]:hover {
   background-color: #252522 !important;
@@ -91,11 +91,15 @@ body {
   background-color: #212B25 !important;
 }
 .dark .hover\:bg-\[\#EBF1EE\]:hover,
-.dark .hover\:bg-\[\#DDE6E1\]:hover {
+.dark .hover\:bg-\[\#DDE6E1\]:hover,
+.dark .hover\:bg-\[\#DCE7E1\]:hover {
   background-color: #2A3830 !important;
 }
 .dark .bg-\[\#FBF5EE\] {
   background-color: #2A231B !important;
+}
+.dark .hover\:bg-\[\#F6EAD9\]:hover {
+  background-color: #362C21 !important;
 }
 .dark .bg-\[\#FBF2F2\],
 .dark .hover\:bg-\[\#FBF2F2\]:hover {

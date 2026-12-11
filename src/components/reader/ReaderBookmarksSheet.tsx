@@ -128,7 +128,7 @@ export default function ReaderBookmarksSheet({
 
         <div className="px-5 py-3 border-t border-[#E6E1D6] dark:border-[#2E2E2B] bg-[#F4F1EA]/60 dark:bg-[#141413]/50 flex items-center justify-between">
           <Link
-            href="/journey"
+            href="/journey?tab=saved"
             onClick={onClose}
             className="text-xs font-medium text-[#4A6B5D] dark:text-[#7C9A82] hover:underline"
           >

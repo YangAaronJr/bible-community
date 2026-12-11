@@ -29,13 +29,25 @@ function subscribeToDarkMode(onStoreChange: () => void): () => void {
     }
   };
 
+  const mediaQuery =
+    typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-color-scheme: dark)")
+      : null;
+
+  const handleSystemChange = () => {
+    syncThemeFromStorage();
+    onStoreChange();
+  };
+
   window.addEventListener("storage", handleStorage);
   window.addEventListener(THEME_CHANGE_EVENT, onStoreChange);
+  mediaQuery?.addEventListener("change", handleSystemChange);
 
   return () => {
     observer.disconnect();
     window.removeEventListener("storage", handleStorage);
     window.removeEventListener(THEME_CHANGE_EVENT, onStoreChange);
+    mediaQuery?.removeEventListener("change", handleSystemChange);
   };
 }
 

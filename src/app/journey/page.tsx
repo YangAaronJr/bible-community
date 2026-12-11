@@ -28,6 +28,7 @@ import {
   groupPlanProgressByKey,
   makePlanKey,
 } from "@/lib/plans/plan-lifecycle";
+import { safeGetStorageItem } from "@/lib/storage/safe-storage";
 import { createClient } from "@/lib/supabase/client";
 
 interface ProgressRow {
@@ -46,7 +47,11 @@ type JourneyTab = "trail" | "notes" | "saved";
 export default function JourneyPage() {
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<JourneyTab>("trail");
+  const [activeTab, setActiveTab] = useState<JourneyTab>(() => {
+    if (typeof window === "undefined") return "trail";
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    return tab === "notes" || tab === "saved" ? tab : "trail";
+  });
   const [progress, setProgress] = useState<ProgressRow[]>([]);
   const [userNotes, setUserNotes] = useState<PrivateVerseNote[]>([]);
   const [userBookmarks, setUserBookmarks] = useState<SavedBookmarkRow[]>([]);
@@ -74,16 +79,13 @@ export default function JourneyPage() {
       if (!active) return;
 
       if (!user) {
-        router.push("/login");
+        router.replace("/login");
         return;
       }
 
       setUserId(user.id);
 
-      const savedPlan =
-        typeof window !== "undefined"
-          ? localStorage.getItem("selected_reading_plan")
-          : null;
+      const savedPlan = safeGetStorageItem("selected_reading_plan");
       if (savedPlan === "nt-90" || savedPlan === "gospels-psalms") {
         setSelectedPresetId(savedPlan);
       }

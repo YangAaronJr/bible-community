@@ -302,7 +302,7 @@ export default function ThreadDrawer({
         </div>
 
         {error && (
-          <div className="px-4 py-1.5 bg-red-50 text-xs text-red-600 text-center shrink-0">
+          <div className="px-4 py-1.5 bg-red-50 dark:bg-[#2D1F1F] text-xs text-red-600 dark:text-[#E08A8A] text-center shrink-0">
             {error}
           </div>
         )}
