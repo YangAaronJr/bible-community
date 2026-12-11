@@ -209,8 +209,12 @@ describe("push-client", () => {
       expect(upsert).toHaveBeenCalledTimes(1);
     });
 
-    it("deletes DB row and unsubscribes browser PushSubscription on sign-out", async () => {
-      const eqEndpoint = vi.fn().mockResolvedValue({ error: null });
+    it("deletes DB row and unsubscribes browser PushSubscription on sign-out (PromiseLike builder without .catch)", async () => {
+      // Simulate Supabase PostgrestFilterBuilder which implements PromiseLike (then only, no .catch)
+      const eqEndpoint = vi.fn().mockReturnValue({
+        then: (resolve: (val: { error: null }) => void) =>
+          Promise.resolve({ error: null }).then(resolve),
+      });
       const eqUser = vi.fn().mockReturnValue({ eq: eqEndpoint });
       const unsubscribe = vi.fn().mockResolvedValue(true);
       const db = {

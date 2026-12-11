@@ -37,8 +37,12 @@ export async function updateSession(request: NextRequest) {
     }
   );
 
-  // Refresh auth session
-  await supabase.auth.getUser();
+  // Refresh auth session (best-effort so transient auth outages don't 500 every route)
+  try {
+    await supabase.auth.getUser();
+  } catch {
+    // Allow request to proceed; route-level auth guards handle unauthenticated state
+  }
 
   return supabaseResponse;
 }

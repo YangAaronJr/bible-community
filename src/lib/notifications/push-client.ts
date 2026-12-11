@@ -148,24 +148,24 @@ export interface PushDbClient {
     select: (columns: string) => {
       eq: (col: string, val: string) => {
         eq: (col: string, val: string) => {
-          maybeSingle: () => Promise<{ data: unknown; error: unknown }>;
+          maybeSingle: () => PromiseLike<{ data: unknown; error: unknown }>;
         };
       };
     };
     delete: () => {
       eq: (col: string, val: string) => {
-        eq: (col: string, val: string) => Promise<{ error: unknown }>;
+        eq: (col: string, val: string) => PromiseLike<{ error: unknown }>;
       };
     };
     upsert: (
       values: { user_id: string; endpoint: string; p256dh: string; auth: string },
       options: { onConflict: string }
-    ) => Promise<{ error: unknown }>;
+    ) => PromiseLike<{ error: unknown }>;
   };
   rpc: (
     fn: "claim_push_subscription",
     args: { p_endpoint: string; p_p256dh: string; p_auth: string }
-  ) => Promise<{ error: unknown }>;
+  ) => PromiseLike<{ error: unknown }>;
 }
 
 /**
@@ -227,7 +227,7 @@ export async function saveDevicePushSubscription(
     rpcMsg.includes("claim_push_subscription") &&
     (rpcMsg.includes("does not exist") || rpcMsg.includes("schema cache"))
   ) {
-    return supabase.from("push_subscriptions").upsert(
+    return await supabase.from("push_subscriptions").upsert(
       {
         user_id: userId,
         endpoint: params.endpoint,
@@ -265,15 +265,22 @@ export async function cleanupDevicePushSubscription(
     if (!sub) return;
 
     if (userId && sub.endpoint) {
-      await supabase
-        .from("push_subscriptions")
-        .delete()
-        .eq("user_id", userId)
-        .eq("endpoint", sub.endpoint)
-        .catch(() => {});
+      try {
+        await supabase
+          .from("push_subscriptions")
+          .delete()
+          .eq("user_id", userId)
+          .eq("endpoint", sub.endpoint);
+      } catch {
+        // Best-effort DB cleanup; still unsubscribe browser PushSubscription below
+      }
     }
 
-    await sub.unsubscribe().catch(() => {});
+    try {
+      await sub.unsubscribe();
+    } catch {
+      // Best-effort browser unsubscribe
+    }
   } catch {
     // Best-effort cleanup should never block sign-out
   }

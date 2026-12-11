@@ -25,6 +25,7 @@ import {
   cleanupDevicePushSubscription,
   getPushSupportInfo,
   isDevicePushEnabledForUser,
+  type PushDbClient,
   type PushSupportStatus,
   saveDevicePushSubscription,
   urlBase64ToUint8Array,
@@ -346,9 +347,9 @@ export default function SettingsPage() {
 
   async function handleSignOut() {
     const supabase = createClient();
-    await cleanupDevicePushSubscription(supabase as never, userId);
+    await cleanupDevicePushSubscription(supabase as unknown as PushDbClient, userId);
     await supabase.auth.signOut();
-    router.push("/login");
+    router.replace("/login");
     router.refresh();
   }
 

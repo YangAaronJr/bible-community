@@ -30,6 +30,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
+      icon: "/icons/icon-192x192.png",
       tag: payload.tag || "selah-ring",
       renotify: true,
       data: { url: payload.url || "/social" },
@@ -83,13 +84,24 @@ self.addEventListener("notificationclick", (event) => {
         if (existingClient) {
           let activeClient = existingClient;
           if ("navigate" in existingClient) {
-            const navigated = await existingClient.navigate(target.href);
-            if (navigated) {
-              activeClient = navigated;
+            try {
+              const navigated = await existingClient.navigate(target.href);
+              if (navigated) {
+                activeClient = navigated;
+              }
+            } catch {
+              // Some mobile PWA webviews reject navigate() on backgrounded/closing clients
+              if (self.clients.openWindow) {
+                return self.clients.openWindow(target.href);
+              }
             }
           }
           if ("focus" in activeClient) {
-            return activeClient.focus();
+            try {
+              return await activeClient.focus();
+            } catch {
+              // Fall through to openWindow if focus fails
+            }
           }
           return undefined;
         }
