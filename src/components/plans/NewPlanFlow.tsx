@@ -178,9 +178,11 @@ function NewPlanFlowInner({
   }
 
   function toggleRestDay(day: number) {
-    setRestDays((prev) =>
-      prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]
-    );
+    setRestDays((prev) => {
+      if (prev.includes(day)) return prev.filter((d) => d !== day);
+      if (prev.length >= 6) return prev;
+      return [...prev, day];
+    });
   }
 
   function handlePresetSelect(preset: ReadingPlanPreset) {
@@ -247,6 +249,16 @@ function NewPlanFlowInner({
           .map((w) => w.short)
           .join(", ");
 
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !saving) {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, saving]);
+
   async function handleSubmit() {
     if (saving) return;
     if (tab === "presets") {
@@ -260,11 +272,19 @@ function NewPlanFlowInner({
         countPreviouslyRead,
       });
     } else {
+      const resolvedPace = isCustomPace
+        ? (() => {
+            const parsed = Number.parseInt(customPaceInput, 10);
+            return clampChaptersPerDay(
+              Number.isFinite(parsed) ? parsed : chaptersPerDay
+            );
+          })()
+        : clampChaptersPerDay(chaptersPerDay);
       await onComplete({
         kind: "custom",
         title: resolvedCustomTitle(),
         books: selectedBooks,
-        chaptersPerDay: clampChaptersPerDay(chaptersPerDay),
+        chaptersPerDay: resolvedPace,
         restDays,
         countPreviouslyRead,
       });
@@ -277,6 +297,9 @@ function NewPlanFlowInner({
       role="dialog"
       aria-modal="true"
       aria-label={mode === "circle" ? "Set Circle Reading Plan" : "New Reading Plan"}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose();
+      }}
     >
       <div className="w-full sm:max-w-lg max-h-[90vh] flex flex-col bg-[#FAF9F6] dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-t-2xl sm:rounded-2xl shadow-xl overflow-hidden">
         {/* Header */}

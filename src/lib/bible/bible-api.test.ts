@@ -342,5 +342,27 @@ describe("bible-api", () => {
         true
       );
     });
+
+    it("rejects empty verses array from bible-api.com fallback without caching", async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce({ ok: false, status: 503 })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            reference: "Jude 1",
+            verses: [],
+            text: "",
+            translation_id: "web",
+            translation_name: "World English Bible",
+          }),
+        });
+      vi.stubGlobal("fetch", fetchMock);
+
+      await expect(fetchChapter("Jude", 1, "WEB")).rejects.toThrow(
+        "Unexpected response format"
+      );
+      expect(sessionStorageMock._store.has("bible_v3_web_jude_1")).toBe(false);
+    });
   });
 });

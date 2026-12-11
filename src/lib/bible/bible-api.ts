@@ -271,7 +271,7 @@ async function fetchFromBibleApiFallback(
   }
 
   const data = (await response.json()) as BibleChapterResponse;
-  if (!data || !Array.isArray(data.verses)) {
+  if (!data || !Array.isArray(data.verses) || data.verses.length === 0) {
     throw new Error(`Unexpected response format for ${book} ${chapter}.`);
   }
 
