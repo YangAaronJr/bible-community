@@ -253,6 +253,7 @@ This project is currently unlicensed / all rights reserved. Add a `LICENSE` file
 - [HelloAO Free Use Bible API](https://bible.helloao.org) & [bible-api.com](https://bible-api.com) for open Scripture access
 - [Berean Standard Bible (BSB)](https://berean.bible), World English Bible (WEB), KJV, and ASV public-domain / open-licensed translations
 - [Supabase](https://supabase.com), [Next.js](https://nextjs.org), [TipTap](https://tiptap.dev), [Tesseract.js](https://tesseract.projectnaptha.com/), and [Lucide](https://lucide.dev)
+- README structure inspired by Giorgi Kobaidze's [15 Essential Sections Every README Needs](https://dev.to/georgekobaidze/15-essential-sections-every-readme-needs-give-your-project-what-it-deserves-fie)
 
 ---
 
