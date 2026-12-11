@@ -22,8 +22,11 @@ import {
 } from "@/lib/ui/theme";
 import {
   arrayBufferToBase64,
+  cleanupDevicePushSubscription,
   getPushSupportInfo,
+  isDevicePushEnabledForUser,
   type PushSupportStatus,
+  saveDevicePushSubscription,
   urlBase64ToUint8Array,
 } from "@/lib/notifications/push-client";
 
@@ -55,32 +58,49 @@ export default function SettingsPage() {
 
   const loadSettings = useCallback(async () => {
     const supabase = createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
 
-    if (!user) {
-      router.push("/login");
-      return;
+      if (!user) {
+        router.push("/login");
+        return;
+      }
+
+      setUserId(user.id);
+      setEmail(user.email || "");
+
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("display_name, avatar_url")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      setDisplayName(
+        profile?.display_name ||
+          (user.user_metadata?.display_name as string) ||
+          user.email?.split("@")[0] ||
+          "Fellow Reader"
+      );
+      setAvatarUrl(profile?.avatar_url || null);
+
+      const info = getPushSupportInfo();
+      if (info.status === "supported") {
+        const enabledForUser = await isDevicePushEnabledForUser(
+          supabase as never,
+          user.id
+        );
+        setPushEnabled(enabledForUser);
+      }
+    } catch {
+      setFeedback({
+        type: "error",
+        text: "Could not load settings right now. Please try again.",
+      });
+    } finally {
+      setLoading(false);
     }
-
-    setUserId(user.id);
-    setEmail(user.email || "");
-
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("display_name, avatar_url")
-      .eq("id", user.id)
-      .maybeSingle();
-
-    setDisplayName(
-      profile?.display_name ||
-        (user.user_metadata?.display_name as string) ||
-        user.email?.split("@")[0] ||
-        "Fellow Reader"
-    );
-    setAvatarUrl(profile?.avatar_url || null);
-    setLoading(false);
   }, [router]);
 
   useEffect(() => {
@@ -99,15 +119,6 @@ export default function SettingsPage() {
       const info = getPushSupportInfo();
       setPushStatus(info.status);
       setPushPermission(info.permission);
-      if (info.status === "supported") {
-        navigator.serviceWorker
-          .getRegistration("/sw.js")
-          .then((reg) => reg?.pushManager.getSubscription())
-          .then((sub) => {
-            if (active) setPushEnabled(Boolean(sub));
-          })
-          .catch(() => {});
-      }
       void loadSettings();
     });
     return () => {
@@ -175,17 +186,15 @@ export default function SettingsPage() {
         throw new Error("Browser returned an incomplete push subscription.");
       }
 
-      const { error: dbError } = await supabase
-        .from("push_subscriptions")
-        .upsert(
-          {
-            user_id: userId,
-            endpoint: subscription.endpoint,
-            p256dh,
-            auth,
-          },
-          { onConflict: "endpoint" }
-        );
+      const { error: dbError } = await saveDevicePushSubscription(
+        supabase as never,
+        userId,
+        {
+          endpoint: subscription.endpoint,
+          p256dh,
+          auth,
+        }
+      );
 
       if (dbError) throw dbError;
 
@@ -337,6 +346,7 @@ export default function SettingsPage() {
 
   async function handleSignOut() {
     const supabase = createClient();
+    await cleanupDevicePushSubscription(supabase as never, userId);
     await supabase.auth.signOut();
     router.push("/login");
     router.refresh();
