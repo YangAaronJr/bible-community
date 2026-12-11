@@ -215,7 +215,7 @@ Selah is designed for private small-group fellowship and enforces authorization 
 
 ## How to Contribute
 
-We use a **`staging` → `main`** Pull Request workflow (see [`AGENTS.md`](./AGENTS.md)):
+We use a **`staging` → `main`** Pull Request workflow (see [`CONTRIBUTING.md`](./CONTRIBUTING.md) and [`AGENTS.md`](./AGENTS.md)):
 
 1. Never commit directly to `main` or `staging`.
 2. Create a descriptive branch from **`staging`** (e.g., `fix/reader-scroll-position-123` or `feat/audio-player-29`).
@@ -233,7 +233,7 @@ We use a **`staging` → `main`** Pull Request workflow (see [`AGENTS.md`](./AGE
 
 ## What's Next
 
-Active roadmap items tracked in [GitHub Issues](https://github.com/YangAaronJr/bible-community/issues):
+See [`CHANGELOG.md`](./CHANGELOG.md) for released changes, and [GitHub Issues](https://github.com/YangAaronJr/bible-community/issues) for active roadmap items:
 
 - **Reader Enhancements:** Audio Bible Player (`#29`), Bible Keyword Search (`#113`), Additional Bible Versions (`#129`), Offline Scripture Caching (`#103`)
 - **Fellowship & Planning:** Full In-App Calendar View (`#156`), Improved Notebook OCR (`#87`)
