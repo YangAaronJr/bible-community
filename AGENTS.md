@@ -10,14 +10,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Project Collaboration Rules
 
-- **Read `CONTRIBUTING.md` first:** Follow the branching, Conventional Commits, migration, and verification guidelines in [`CONTRIBUTING.md`](./CONTRIBUTING.md) before making any changes.
+- **Read `CONTRIBUTING.md` first:** Follow the branching, Conventional Commits, ~500 LOC commit limit, migration, and verification guidelines in [`CONTRIBUTING.md`](./CONTRIBUTING.md) before making any changes.
 - **Always ask for clarification first:** Whenever requirements, scope, UI direction, or user intent are unclear or have multiple reasonable interpretations, ask the user before acting or making assumptions.
-- **Use a Pull Request workflow (`staging` → `main`):**
-  - Never commit or push directly to `main` or `staging`.
-  - For all feature/fix work, create a descriptive branch from `staging`, reference the relevant GitHub issue numbers in commits and PR descriptions (e.g., `Fixes #...` / `Refs #...`), and open a Pull Request targeting **`staging`** for testing on the staging deployment.
-  - To release to production (live PWA), open a Release Pull Request from **`staging` → `main`** once changes are verified on staging.
-  - Only branch directly from `main` for urgent production hotfixes (and back-merge `main` into `staging` afterward).
-- **Commit rules:** Never commit more than ~500 LOC at once. Break Pull Requests into multiple commits if necessary.
 
 ## Swarm Agent Roles (3-Agent Structure)
 
