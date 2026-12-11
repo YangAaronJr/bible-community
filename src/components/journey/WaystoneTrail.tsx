@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { ChevronRight, Compass } from "lucide-react";
 import {
   ChapterNoteIndexCard,
@@ -20,6 +19,8 @@ interface WaystoneTrailProps {
   notesByBookChapter: Map<string, PrivateVerseNote[]>;
   todayChapterKeys: Set<string>;
   plannedChapterKeys: Set<string>;
+  onToggleChapterRead: (book: string, chapter: number) => void;
+  savingChapterKey?: string | null;
   stickyHeader?: React.ReactNode;
 }
 
@@ -223,9 +224,10 @@ export default function WaystoneTrail({
   notesByBookChapter,
   todayChapterKeys,
   plannedChapterKeys,
+  onToggleChapterRead,
+  savingChapterKey = null,
   stickyHeader,
 }: WaystoneTrailProps) {
-  const router = useRouter();
   const trailRef = useRef<HTMLDivElement | null>(null);
 
   const todayBooks = new Set<string>();
@@ -252,7 +254,6 @@ export default function WaystoneTrail({
   const [activeNotesModal, setActiveNotesModal] = useState<{
     bookName: string;
     chapter: number;
-    notes: PrivateVerseNote[];
   } | null>(null);
 
   const activeMovement: CanonicalMovement | null = selectedMovementId
@@ -557,9 +558,6 @@ export default function WaystoneTrail({
               const isToday = chapterState === "today";
               const notes =
                 notesByBookChapter.get(`${activeBook.name}:${chapter}`) ?? [];
-              const readerHref = `/reader?book=${encodeURIComponent(
-                activeBook.name
-              )}&chapter=${chapter}`;
               const isEven = idx % 2 === 0;
               const isLast = chapter === 1;
               const connector = !isLast
@@ -581,7 +579,12 @@ export default function WaystoneTrail({
                     <div className="relative flex items-center justify-center">
                       <button
                         type="button"
-                        onClick={() => router.push(readerHref)}
+                        onClick={() =>
+                          setActiveNotesModal({
+                            bookName: activeBook.name,
+                            chapter,
+                          })
+                        }
                         className="group relative flex items-center justify-center focus:outline-none"
                         aria-label={`${activeBook.name} chapter ${chapter}${
                           isToday ? " (assigned today)" : ""
@@ -620,7 +623,6 @@ export default function WaystoneTrail({
                               setActiveNotesModal({
                                 bookName: activeBook.name,
                                 chapter,
-                                notes,
                               })
                             }
                           />
@@ -662,7 +664,26 @@ export default function WaystoneTrail({
         <ChapterNotesModal
           bookName={activeNotesModal.bookName}
           chapter={activeNotesModal.chapter}
-          notes={activeNotesModal.notes}
+          notes={
+            notesByBookChapter.get(
+              `${activeNotesModal.bookName}:${activeNotesModal.chapter}`
+            ) ?? []
+          }
+          isRead={Boolean(
+            completedByBook
+              .get(activeNotesModal.bookName)
+              ?.has(activeNotesModal.chapter)
+          )}
+          savingRead={
+            savingChapterKey ===
+            chapterKey(activeNotesModal.bookName, activeNotesModal.chapter)
+          }
+          onToggleRead={() =>
+            onToggleChapterRead(
+              activeNotesModal.bookName,
+              activeNotesModal.chapter
+            )
+          }
           onClose={() => setActiveNotesModal(null)}
         />
       )}

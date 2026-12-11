@@ -15,7 +15,11 @@ import {
 import { triggerEventPush } from "@/lib/notifications/push-client";
 import { createClient } from "@/lib/supabase/client";
 
-export type ReflectionVisibility = "private" | "friends" | "circles";
+export type ReflectionVisibility =
+  | "private"
+  | "friends"
+  | "circles"
+  | "friends_and_circles";
 
 export interface EnrichedVerseNote {
   id: string;
@@ -41,6 +45,7 @@ interface VerseNotesDrawerProps {
   book: string;
   chapter: number;
   verse: number;
+  initialVerseEnd?: number;
   maxVerse: number;
   verseText: string;
   circles: CircleOption[];
@@ -55,6 +60,7 @@ export default function VerseNotesDrawer({
   book,
   chapter,
   verse,
+  initialVerseEnd,
   maxVerse,
   verseText,
   circles,
@@ -64,10 +70,13 @@ export default function VerseNotesDrawer({
   onClose,
   onNoteChanged,
 }: VerseNotesDrawerProps) {
-  const [verseEnd, setVerseEnd] = useState<number>(verse);
+  const isRangePreset = Boolean(initialVerseEnd && initialVerseEnd > verse);
+  const [verseEnd, setVerseEnd] = useState<number>(
+    initialVerseEnd ? Math.max(verse, Math.min(maxVerse, initialVerseEnd)) : verse
+  );
   const [content, setContent] = useState("");
-  const [destination, setDestination] =
-    useState<ReflectionVisibility>("private");
+  const [shareWithFriends, setShareWithFriends] = useState(false);
+  const [shareWithCircles, setShareWithCircles] = useState(false);
   const [selectedCircleIds, setSelectedCircleIds] = useState<string[]>(() => {
     if (activeCircleId && circles.some((c) => c.id === activeCircleId)) {
       return [activeCircleId];
@@ -79,22 +88,46 @@ export default function VerseNotesDrawer({
   const [error, setError] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState<string | null>(null);
 
+  const isPrivate = !shareWithFriends && !shareWithCircles;
+  const destination: ReflectionVisibility =
+    shareWithFriends && shareWithCircles
+      ? "friends_and_circles"
+      : shareWithFriends
+        ? "friends"
+        : shareWithCircles
+          ? "circles"
+          : "private";
+
   const circleNameById = new Map(circles.map((c) => [c.id, c.name]));
 
   const matchingNotes = notes.filter(
-    (n) => n.verse_start <= verse && n.verse_end >= verse
+    (n) => n.verse_start <= verseEnd && n.verse_end >= verse
   );
 
-  function handleSelectDestination(next: ReflectionVisibility) {
-    setDestination(next);
+  function handleSelectOnlyMe() {
+    setShareWithFriends(false);
+    setShareWithCircles(false);
     setError(null);
-    if (next === "circles" && selectedCircleIds.length === 0 && circles.length > 0) {
-      const fallback =
-        activeCircleId && circles.some((c) => c.id === activeCircleId)
-          ? activeCircleId
-          : circles[0].id;
-      setSelectedCircleIds([fallback]);
-    }
+  }
+
+  function handleToggleFriends() {
+    setShareWithFriends((prev) => !prev);
+    setError(null);
+  }
+
+  function handleToggleCircles() {
+    setError(null);
+    setShareWithCircles((prev) => {
+      const next = !prev;
+      if (next && selectedCircleIds.length === 0 && circles.length > 0) {
+        const fallback =
+          activeCircleId && circles.some((c) => c.id === activeCircleId)
+            ? activeCircleId
+            : circles[0].id;
+        setSelectedCircleIds([fallback]);
+      }
+      return next;
+    });
   }
 
   function toggleCircleTarget(circleId: string) {
@@ -112,18 +145,23 @@ export default function VerseNotesDrawer({
     const names = (note.target_circle_ids || [])
       .map((id) => circleNameById.get(id))
       .filter((n): n is string => Boolean(n));
-    if (names.length > 0) return names.join(", ");
-    if (note.circle_id && circleNameById.has(note.circle_id)) {
-      return circleNameById.get(note.circle_id)!;
+    const circleLabel =
+      names.length > 0
+        ? names.join(", ")
+        : note.circle_id && circleNameById.has(note.circle_id)
+          ? circleNameById.get(note.circle_id)!
+          : "Circle";
+    if (note.visibility === "friends_and_circles") {
+      return `Friends & ${circleLabel}`;
     }
-    return "Circle";
+    return circleLabel;
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!currentUserId || !content.trim()) return;
 
-    if (destination === "circles" && selectedCircleIds.length === 0) {
+    if (shareWithCircles && selectedCircleIds.length === 0) {
       setError("Select at least one Circle to share this reflection with.");
       return;
     }
@@ -135,7 +173,7 @@ export default function VerseNotesDrawer({
 
     const endVerse = Math.max(verse, Math.min(maxVerse, verseEnd));
     const trimmed = content.trim();
-    const targetIds = destination === "circles" ? selectedCircleIds : [];
+    const targetIds = shareWithCircles ? selectedCircleIds : [];
 
     try {
       const { error: insertError } = await supabase.from("verse_notes").insert({
@@ -152,7 +190,7 @@ export default function VerseNotesDrawer({
 
       if (insertError) throw insertError;
 
-      if (destination === "circles" && alsoShareToFeed && targetIds.length > 0) {
+      if (shareWithCircles && alsoShareToFeed && targetIds.length > 0) {
         const refLabel =
           endVerse > verse
             ? `${book} ${chapter}:${verse}-${endVerse}`
@@ -178,14 +216,17 @@ export default function VerseNotesDrawer({
         }
       }
 
+      const circleNamesLabel = targetIds
+        .map((id) => circleNameById.get(id) || "Circle")
+        .join(", ");
       const destLabel =
         destination === "private"
           ? "Private (Only Me)"
           : destination === "friends"
             ? "All Friends"
-            : targetIds
-                .map((id) => circleNameById.get(id) || "Circle")
-                .join(", ");
+            : destination === "friends_and_circles"
+              ? `All Friends & ${circleNamesLabel}`
+              : circleNamesLabel;
 
       setContent("");
       setSavedToast(`Reflection saved to ${destLabel}`);
@@ -216,7 +257,7 @@ export default function VerseNotesDrawer({
   const canSubmit =
     Boolean(currentUserId) &&
     Boolean(content.trim()) &&
-    (destination !== "circles" || selectedCircleIds.length > 0);
+    (!shareWithCircles || selectedCircleIds.length > 0);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/30 backdrop-blur-[1px]">
@@ -229,6 +270,7 @@ export default function VerseNotesDrawer({
             </span>
             <h3 className="text-lg font-editorial font-semibold text-[#1F2937]">
               {book} {chapter}:{verse}
+              {verseEnd > verse ? `–${verseEnd}` : ""}
             </h3>
           </div>
           <button
@@ -338,23 +380,25 @@ export default function VerseNotesDrawer({
                 Share Reflection ({book} {chapter}:{verse}
                 {verseEnd > verse ? `–${verseEnd}` : ""})
               </span>
-              <label className="flex items-center gap-1.5">
-                <span>Through v.</span>
-                <select
-                  value={verseEnd}
-                  onChange={(e) => setVerseEnd(Number(e.target.value))}
-                  className="border border-[#E6E1D6] rounded-lg px-1.5 py-0.5 bg-[#FAF9F6] text-[#1F2937]"
-                >
-                  {Array.from(
-                    { length: maxVerse - verse + 1 },
-                    (_, i) => verse + i
-                  ).map((v) => (
-                    <option key={v} value={v}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {!isRangePreset && (
+                <label className="flex items-center gap-1.5">
+                  <span>Through v.</span>
+                  <select
+                    value={verseEnd}
+                    onChange={(e) => setVerseEnd(Number(e.target.value))}
+                    className="border border-[#E6E1D6] rounded-lg px-1.5 py-0.5 bg-[#FAF9F6] text-[#1F2937]"
+                  >
+                    {Array.from(
+                      { length: maxVerse - verse + 1 },
+                      (_, i) => verse + i
+                    ).map((v) => (
+                      <option key={v} value={v}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
             </div>
 
             <textarea
@@ -366,17 +410,23 @@ export default function VerseNotesDrawer({
               className="w-full p-3 rounded-2xl border border-[#E6E1D6] bg-[#FAF9F6] text-xs text-[#1F2937] leading-relaxed focus:outline-none focus:border-[#4A6B5D] resize-none"
             />
 
-            {/* Destination Selector Pills */}
+            {/* Destination Selector Pills (Friends & Circles can both be selected) */}
             <div className="space-y-2">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] block">
-                Choose Destination
-              </span>
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#6B7280] block">
+                  Choose Destination
+                </span>
+                <span className="text-[10px] text-[#6B7280]">
+                  Friends &amp; Circles can both be selected
+                </span>
+              </div>
               <div className="grid grid-cols-3 gap-1.5 text-[11px]">
                 <button
                   type="button"
-                  onClick={() => handleSelectDestination("private")}
+                  onClick={handleSelectOnlyMe}
+                  aria-pressed={isPrivate}
                   className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border transition-colors cursor-pointer ${
-                    destination === "private"
+                    isPrivate
                       ? "bg-[#EBF1EE] border-transparent text-[#4A6B5D] font-semibold"
                       : "bg-[#FAF9F6] border-[#E6E1D6] text-[#1F2937] hover:bg-[#F4F1EA]"
                   }`}
@@ -386,9 +436,10 @@ export default function VerseNotesDrawer({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSelectDestination("friends")}
+                  onClick={handleToggleFriends}
+                  aria-pressed={shareWithFriends}
                   className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border transition-colors cursor-pointer ${
-                    destination === "friends"
+                    shareWithFriends
                       ? "bg-[#EBF1EE] border-transparent text-[#4A6B5D] font-semibold"
                       : "bg-[#FAF9F6] border-[#E6E1D6] text-[#1F2937] hover:bg-[#F4F1EA]"
                   }`}
@@ -398,9 +449,10 @@ export default function VerseNotesDrawer({
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleSelectDestination("circles")}
+                  onClick={handleToggleCircles}
+                  aria-pressed={shareWithCircles}
                   className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border transition-colors cursor-pointer ${
-                    destination === "circles"
+                    shareWithCircles
                       ? "bg-[#EBF1EE] border-transparent text-[#4A6B5D] font-semibold"
                       : "bg-[#FAF9F6] border-[#E6E1D6] text-[#1F2937] hover:bg-[#F4F1EA]"
                   }`}
@@ -411,7 +463,7 @@ export default function VerseNotesDrawer({
               </div>
 
               {/* Specific Circles Multi-Toggle */}
-              {destination === "circles" && (
+              {shareWithCircles && (
                 <div className="p-2.5 rounded-xl bg-[#FAF9F6] border border-[#E6E1D6] space-y-2">
                   {circles.length === 0 ? (
                     <p className="text-[11px] text-[#6B7280]">

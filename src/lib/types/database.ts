@@ -6,6 +6,8 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
+export type HighlightColor = "amber" | "sage" | "sky" | "rose" | "lavender";
+
 export type Database = {
   public: {
     Tables: {
@@ -15,6 +17,7 @@ export type Database = {
           display_name: string;
           avatar_url: string | null;
           active_plan_id: "nt-90" | "gospels-psalms" | null;
+          plan_resting: boolean;
           onboarding_completed_at: string | null;
           created_at: string;
         };
@@ -23,6 +26,7 @@ export type Database = {
           display_name: string;
           avatar_url?: string | null;
           active_plan_id?: "nt-90" | "gospels-psalms" | null;
+          plan_resting?: boolean;
           onboarding_completed_at?: string | null;
           created_at?: string;
         };
@@ -31,6 +35,7 @@ export type Database = {
           display_name?: string;
           avatar_url?: string | null;
           active_plan_id?: "nt-90" | "gospels-psalms" | null;
+          plan_resting?: boolean;
           onboarding_completed_at?: string | null;
           created_at?: string;
         };
@@ -169,7 +174,7 @@ export type Database = {
           verse_start: number;
           verse_end: number;
           content: string;
-          visibility: "private" | "friends" | "circles";
+          visibility: "private" | "friends" | "circles" | "friends_and_circles";
           target_circle_ids: string[];
           created_at: string;
         };
@@ -182,7 +187,7 @@ export type Database = {
           verse_start: number;
           verse_end: number;
           content: string;
-          visibility?: "private" | "friends" | "circles";
+          visibility?: "private" | "friends" | "circles" | "friends_and_circles";
           target_circle_ids?: string[];
           created_at?: string;
         };
@@ -195,7 +200,7 @@ export type Database = {
           verse_start?: number;
           verse_end?: number;
           content?: string;
-          visibility?: "private" | "friends" | "circles";
+          visibility?: "private" | "friends" | "circles" | "friends_and_circles";
           target_circle_ids?: string[];
           created_at?: string;
         };
@@ -591,6 +596,189 @@ export type Database = {
           read_at?: string | null;
           dismissed_at?: string | null;
           created_at?: string;
+        };
+        Relationships: [];
+      };
+      verse_highlights: {
+        Row: {
+          id: string;
+          user_id: string;
+          book: string;
+          chapter: number;
+          verse: number;
+          color: HighlightColor;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          book: string;
+          chapter: number;
+          verse: number;
+          color: HighlightColor;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          book?: string;
+          chapter?: number;
+          verse?: number;
+          color?: HighlightColor;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      verse_bookmarks: {
+        Row: {
+          id: string;
+          user_id: string;
+          book: string;
+          chapter: number;
+          verse_start: number;
+          verse_end: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          book: string;
+          chapter: number;
+          verse_start: number;
+          verse_end: number;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          book?: string;
+          chapter?: number;
+          verse_start?: number;
+          verse_end?: number;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      plan_chapter_progress: {
+        Row: {
+          id: string;
+          user_id: string;
+          plan_key: string;
+          book: string;
+          chapter: number;
+          completed_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          plan_key: string;
+          book: string;
+          chapter: number;
+          completed_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          plan_key?: string;
+          book?: string;
+          chapter?: number;
+          completed_at?: string;
+        };
+        Relationships: [];
+      };
+      plan_completions: {
+        Row: {
+          id: string;
+          user_id: string;
+          plan_key: string;
+          plan_title: string;
+          total_chapters: number;
+          completed_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          plan_key: string;
+          plan_title: string;
+          total_chapters: number;
+          completed_at?: string;
+        };
+        Update: {
+          id?: string;
+          user_id?: string;
+          plan_key?: string;
+          plan_title?: string;
+          total_chapters?: number;
+          completed_at?: string;
+        };
+        Relationships: [];
+      };
+      circle_gatherings: {
+        Row: {
+          id: string;
+          circle_id: string;
+          created_by: string;
+          title: string;
+          starts_at: string;
+          duration_minutes: number;
+          location: string | null;
+          meeting_url: string | null;
+          notes: string | null;
+          recurrence: "none" | "weekly" | "biweekly";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          circle_id: string;
+          created_by: string;
+          title: string;
+          starts_at: string;
+          duration_minutes?: number;
+          location?: string | null;
+          meeting_url?: string | null;
+          notes?: string | null;
+          recurrence?: "none" | "weekly" | "biweekly";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          circle_id?: string;
+          created_by?: string;
+          title?: string;
+          starts_at?: string;
+          duration_minutes?: number;
+          location?: string | null;
+          meeting_url?: string | null;
+          notes?: string | null;
+          recurrence?: "none" | "weekly" | "biweekly";
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      circle_gathering_rsvps: {
+        Row: {
+          gathering_id: string;
+          user_id: string;
+          status: "going" | "maybe" | "cant_make_it";
+          updated_at: string;
+        };
+        Insert: {
+          gathering_id: string;
+          user_id: string;
+          status: "going" | "maybe" | "cant_make_it";
+          updated_at?: string;
+        };
+        Update: {
+          gathering_id?: string;
+          user_id?: string;
+          status?: "going" | "maybe" | "cant_make_it";
+          updated_at?: string;
         };
         Relationships: [];
       };

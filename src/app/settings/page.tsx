@@ -17,6 +17,10 @@ import QuietPageHeader from "@/components/ui/QuietPageHeader";
 import { extractStorageObjectPath } from "@/lib/storage/paths";
 import { createClient } from "@/lib/supabase/client";
 import {
+  applyThemePreference,
+  type ThemePreference,
+} from "@/lib/ui/theme";
+import {
   arrayBufferToBase64,
   getPushSupportInfo,
   type PushSupportStatus,
@@ -203,17 +207,9 @@ export default function SettingsPage() {
     }
   }
 
-  function handleSelectTheme(next: "light" | "dark" | "system") {
+  function handleSelectTheme(next: ThemePreference) {
     setThemePref(next);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("theme_preference", next);
-      const isDark =
-        next === "dark" ||
-        (next === "system" &&
-          window.matchMedia("(prefers-color-scheme: dark)").matches);
-      document.documentElement.classList.toggle("dark", isDark);
-      window.dispatchEvent(new Event("theme-change"));
-    }
+    applyThemePreference(next);
   }
 
   async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {

@@ -47,14 +47,7 @@ function stripHtmlPreview(html: string): string {
     .trim();
 }
 
-function formatUpdatedAgo(iso: string): string {
-  const diffMin = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
-  if (diffMin < 1) return "just now";
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  return `${Math.floor(diffHr / 24)}d ago`;
-}
+import { formatRelativeAgo } from "@/lib/ui/relative-time";
 
 export default function CircleDocsView({
   circle,
@@ -606,7 +599,7 @@ export default function CircleDocsView({
             <span className="w-2 h-2 rounded-full bg-[#4A6B5D] shrink-0" />
             <span>
               Last edited by {lastEditorName} ·{" "}
-              {formatUpdatedAgo(activeDoc.updated_at)}
+              {formatRelativeAgo(activeDoc.updated_at)}
             </span>
           </div>
 
@@ -807,7 +800,7 @@ export default function CircleDocsView({
                       {doc.title.trim() || "Untitled Doc"}
                     </h3>
                     <p className="text-[11px] text-[#6B7280]">
-                      Edited by {editorName} · {formatUpdatedAgo(doc.updated_at)}
+                      Edited by {editorName} · {formatRelativeAgo(doc.updated_at)}
                     </p>
                     {preview && (
                       <p className="text-xs text-[#6B7280] line-clamp-1">

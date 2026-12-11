@@ -1,12 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import QuietPageHeader from "@/components/ui/QuietPageHeader";
 import WaystoneTrail from "@/components/journey/WaystoneTrail";
+import JourneyNotesView from "@/components/journey/JourneyNotesView";
+import JourneySavedView from "@/components/journey/JourneySavedView";
 import type { PrivateVerseNote } from "@/components/journey/ChapterNotesInline";
+import type { SavedBookmarkRow } from "@/components/reader/ReaderBookmarksSheet";
+import {
+  groupConsecutiveHighlights,
+  type RawHighlightRow,
+} from "@/lib/bible/verse-actions";
 import {
   READING_PLAN_PRESETS,
   chapterKey,
@@ -28,14 +35,21 @@ interface ActiveScheduleRow {
   schedule_items: unknown;
 }
 
+type JourneyTab = "trail" | "notes" | "saved";
+
 export default function JourneyPage() {
   const router = useRouter();
+  const [userId, setUserId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<JourneyTab>("trail");
   const [progress, setProgress] = useState<ProgressRow[]>([]);
   const [userNotes, setUserNotes] = useState<PrivateVerseNote[]>([]);
+  const [userBookmarks, setUserBookmarks] = useState<SavedBookmarkRow[]>([]);
+  const [userHighlights, setUserHighlights] = useState<RawHighlightRow[]>([]);
   const [activeSchedule, setActiveSchedule] = useState<ActiveScheduleRow | null>(
     null
   );
   const [selectedPresetId, setSelectedPresetId] = useState<string>("nt-90");
+  const [savingChapterKey, setSavingChapterKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -54,6 +68,8 @@ export default function JourneyPage() {
         return;
       }
 
+      setUserId(user.id);
+
       const savedPlan =
         typeof window !== "undefined"
           ? localStorage.getItem("selected_reading_plan")
@@ -62,8 +78,14 @@ export default function JourneyPage() {
         setSelectedPresetId(savedPlan);
       }
 
-      const [{ data: rows }, { data: notes }, { data: sched }, { data: profileRow }] =
-        await Promise.all([
+      const [
+        { data: rows },
+        { data: notes },
+        { data: sched },
+        { data: profileRow },
+        { data: bookmarkRows },
+        { data: highlightRows },
+      ] = await Promise.all([
           supabase
             .from("reading_progress")
             .select("book, chapter")
@@ -89,6 +111,16 @@ export default function JourneyPage() {
             .select("active_plan_id")
             .eq("id", user.id)
             .maybeSingle(),
+          supabase
+            .from("verse_bookmarks")
+            .select("id, book, chapter, verse_start, verse_end, created_at")
+            .eq("user_id", user.id)
+            .order("created_at", { ascending: false }),
+          supabase
+            .from("verse_highlights")
+            .select("id, book, chapter, verse, color, created_at, updated_at")
+            .eq("user_id", user.id)
+            .order("updated_at", { ascending: false }),
         ]);
 
       if (!active) return;
@@ -109,6 +141,8 @@ export default function JourneyPage() {
 
       setProgress(rows || []);
       setUserNotes(notes || []);
+      setUserBookmarks(bookmarkRows || []);
+      setUserHighlights(highlightRows || []);
       setActiveSchedule(sched ?? null);
       setLoading(false);
     }
@@ -129,6 +163,64 @@ export default function JourneyPage() {
     }
     return map;
   }, [progress]);
+
+  const handleToggleChapterRead = useCallback(
+    async (book: string, chapter: number) => {
+      if (!userId) return;
+      const key = chapterKey(book, chapter);
+      if (savingChapterKey === key) return;
+
+      const currentlyRead = Boolean(completedByBook.get(book)?.has(chapter));
+      setSavingChapterKey(key);
+
+      try {
+        const supabase = createClient();
+        if (currentlyRead) {
+          const { error } = await supabase
+            .from("reading_progress")
+            .delete()
+            .eq("user_id", userId)
+            .eq("book", book)
+            .eq("chapter", chapter);
+
+          if (!error) {
+            setProgress((prev) =>
+              prev.filter(
+                (row) => !(row.book === book && row.chapter === chapter)
+              )
+            );
+          }
+        } else {
+          const { error } = await supabase.from("reading_progress").upsert(
+            {
+              user_id: userId,
+              book,
+              chapter,
+              read_in_physical_bible: false,
+              completed_at: new Date().toISOString(),
+            },
+            { onConflict: "user_id,book,chapter" }
+          );
+
+          if (!error) {
+            setProgress((prev) => {
+              if (
+                prev.some(
+                  (row) => row.book === book && row.chapter === chapter
+                )
+              ) {
+                return prev;
+              }
+              return [...prev, { book, chapter }];
+            });
+          }
+        }
+      } finally {
+        setSavingChapterKey(null);
+      }
+    },
+    [completedByBook, savingChapterKey, userId]
+  );
 
   const notesByBookChapter = useMemo(() => {
     const map = new Map<string, PrivateVerseNote[]>();
@@ -207,8 +299,38 @@ export default function JourneyPage() {
     return keys;
   }, [activeSchedule, selectedPresetId]);
 
+  const savedCount = useMemo(
+    () =>
+      userBookmarks.length + groupConsecutiveHighlights(userHighlights).length,
+    [userBookmarks.length, userHighlights]
+  );
+
+  const handleDeleteBookmark = useCallback(async (bookmarkId: string) => {
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("verse_bookmarks")
+      .delete()
+      .eq("id", bookmarkId);
+    if (!error) {
+      setUserBookmarks((prev) => prev.filter((b) => b.id !== bookmarkId));
+    }
+  }, []);
+
+  const handleDeleteHighlightGroup = useCallback(async (ids: string[]) => {
+    if (ids.length === 0) return;
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("verse_highlights")
+      .delete()
+      .in("id", ids);
+    if (!error) {
+      const idSet = new Set(ids);
+      setUserHighlights((prev) => prev.filter((h) => !idSet.has(h.id)));
+    }
+  }, []);
+
   const headerContent = (
-    <div className="pt-4 pb-3 space-y-2">
+    <div className="pt-4 pb-3 space-y-2.5">
       <QuietPageHeader />
 
       <div className="text-center space-y-0.5">
@@ -218,6 +340,77 @@ export default function JourneyPage() {
         <p className="text-xs text-[#6B7280] dark:text-[#A3A19A]">
           Hebrews 12:1–2 · Pressing on
         </p>
+      </div>
+
+      {/* Minimal Trail | Notes | Saved Pill Toggle */}
+      <div className="flex justify-center pt-0.5">
+        <div
+          role="tablist"
+          aria-label="Journey view"
+          className="inline-flex items-center p-1 rounded-full bg-[#F4F1EA] dark:bg-[#252522] border border-[#E6E1D6] dark:border-[#2E2E2B]"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "trail"}
+            onClick={() => setActiveTab("trail")}
+            className={`px-3.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+              activeTab === "trail"
+                ? "bg-[#4A6B5D] dark:bg-[#7C9A82] text-white dark:text-[#141413] shadow-2xs"
+                : "text-[#6B7280] dark:text-[#A3A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE]"
+            }`}
+          >
+            Trail
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "notes"}
+            onClick={() => setActiveTab("notes")}
+            className={`px-3.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+              activeTab === "notes"
+                ? "bg-[#4A6B5D] dark:bg-[#7C9A82] text-white dark:text-[#141413] shadow-2xs"
+                : "text-[#6B7280] dark:text-[#A3A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE]"
+            }`}
+          >
+            Notes
+            {!loading && userNotes.length > 0 && (
+              <span
+                className={`ml-1.5 text-[10px] ${
+                  activeTab === "notes"
+                    ? "text-white/80 dark:text-[#141413]/80"
+                    : "text-[#6B7280] dark:text-[#A3A19A]"
+                }`}
+              >
+                {userNotes.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "saved"}
+            onClick={() => setActiveTab("saved")}
+            className={`px-3.5 py-1 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+              activeTab === "saved"
+                ? "bg-[#4A6B5D] dark:bg-[#7C9A82] text-white dark:text-[#141413] shadow-2xs"
+                : "text-[#6B7280] dark:text-[#A3A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE]"
+            }`}
+          >
+            Saved
+            {!loading && savedCount > 0 && (
+              <span
+                className={`ml-1.5 text-[10px] ${
+                  activeTab === "saved"
+                    ? "text-white/80 dark:text-[#141413]/80"
+                    : "text-[#6B7280] dark:text-[#A3A19A]"
+                }`}
+              >
+                {savedCount}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -237,14 +430,35 @@ export default function JourneyPage() {
               Loading trail...
             </div>
           </>
-        ) : (
+        ) : activeTab === "trail" ? (
           <WaystoneTrail
             completedByBook={completedByBook}
             notesByBookChapter={notesByBookChapter}
             todayChapterKeys={todayChapterKeys}
             plannedChapterKeys={plannedChapterKeys}
+            onToggleChapterRead={handleToggleChapterRead}
+            savingChapterKey={savingChapterKey}
             stickyHeader={headerContent}
           />
+        ) : activeTab === "notes" ? (
+          <>
+            <div className="sticky top-0 z-30 -mx-5 px-5 bg-[#FAF9F6]/90 dark:bg-[#141413]/90 backdrop-blur-md border-b border-[#E6E1D6]/70 dark:border-[#2E2E2B]/70">
+              {headerContent}
+            </div>
+            <JourneyNotesView notes={userNotes} />
+          </>
+        ) : (
+          <>
+            <div className="sticky top-0 z-30 -mx-5 px-5 bg-[#FAF9F6]/90 dark:bg-[#141413]/90 backdrop-blur-md border-b border-[#E6E1D6]/70 dark:border-[#2E2E2B]/70">
+              {headerContent}
+            </div>
+            <JourneySavedView
+              bookmarks={userBookmarks}
+              highlights={userHighlights}
+              onDeleteBookmark={handleDeleteBookmark}
+              onDeleteHighlightGroup={handleDeleteHighlightGroup}
+            />
+          </>
         )}
       </main>
     </div>
