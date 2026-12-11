@@ -472,7 +472,7 @@ export default function CircleWorkspace({
     <div
       className={
         isChatView
-          ? "h-[calc(100dvh-4.5rem)] flex flex-col relative overflow-hidden"
+          ? "h-[calc(100dvh-4.5rem-env(safe-area-inset-bottom))] flex flex-col relative overflow-hidden"
           : "px-5 py-4 space-y-4 relative"
       }
     >

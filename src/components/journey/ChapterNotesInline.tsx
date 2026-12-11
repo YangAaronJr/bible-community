@@ -16,6 +16,7 @@ import {
   isValidTranslation,
   type BibleChapterResponse,
 } from "@/lib/bible/bible-api";
+import { safeGetStorageItem } from "@/lib/storage/safe-storage";
 import {
   formatNoteDate,
   formatVerseRef,
@@ -102,10 +103,7 @@ export function ChapterNotesModal({
     if (notes.length === 0) return;
     let cancelled = false;
 
-    const saved =
-      typeof window !== "undefined"
-        ? localStorage.getItem(TRANSLATION_STORAGE_KEY)
-        : null;
+    const saved = safeGetStorageItem(TRANSLATION_STORAGE_KEY);
     const translation = isValidTranslation(saved) ? saved : DEFAULT_TRANSLATION;
 
     fetchChapter(bookName, chapter, translation)

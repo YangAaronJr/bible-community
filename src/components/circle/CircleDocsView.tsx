@@ -660,9 +660,9 @@ export default function CircleDocsView({
         )}
 
         {conflictDoc && conflictDoc.id === activeDoc.id && (
-          <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+          <div className="bg-amber-50 dark:bg-[#2A231B] border border-amber-200 dark:border-[#433628] rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900 dark:text-[#F0D5B2]">
             <div className="flex items-center gap-2 min-w-0">
-              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-[#D49B63] shrink-0" />
               <span>
                 <strong>{conflictEditorName}</strong> updated this doc while you
                 were editing.
@@ -672,14 +672,14 @@ export default function CircleDocsView({
               <button
                 type="button"
                 onClick={handleLoadLatest}
-                className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#1E1E1C] border border-amber-300 dark:border-[#5C4934] font-semibold text-amber-900 dark:text-[#F0D5B2] hover:bg-amber-100 dark:hover:bg-[#362C21] cursor-pointer"
               >
                 Load latest
               </button>
               <button
                 type="button"
                 onClick={handleForceOverwrite}
-                className="px-2.5 py-1 rounded-lg bg-amber-700 font-semibold text-white hover:bg-amber-800 cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-amber-700 dark:bg-[#B47B44] font-semibold text-white dark:text-[#141413] hover:bg-amber-800 dark:hover:bg-[#D49B63] cursor-pointer"
               >
                 Overwrite with mine
               </button>
@@ -815,7 +815,7 @@ export default function CircleDocsView({
       </div>
 
       {docError && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+        <div className="rounded-xl border border-red-200 dark:border-[#4A2C2C] bg-red-50 dark:bg-[#2D1F1F] px-3.5 py-2.5 text-xs text-red-700 dark:text-[#E08A8A]">
           {docError}
         </div>
       )}

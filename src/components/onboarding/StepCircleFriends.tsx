@@ -296,7 +296,7 @@ export default function StepCircleFriends({ userId }: StepCircleFriendsProps) {
             className={`text-xs rounded-lg px-2.5 py-1.5 ${
               circleFeedback.type === "success"
                 ? "bg-[#EBF1EE] text-[#4A6B5D] border border-[#CFE0D6]"
-                : "bg-red-50 text-red-700 border border-red-200"
+                : "bg-red-50 dark:bg-[#2D1F1F] text-red-700 dark:text-[#E08A8A] border border-red-200 dark:border-[#4A2C2C]"
             }`}
           >
             {circleFeedback.text}
@@ -356,7 +356,7 @@ export default function StepCircleFriends({ userId }: StepCircleFriendsProps) {
             className={`text-xs rounded-lg px-2.5 py-1.5 ${
               friendFeedback.type === "success"
                 ? "bg-[#EBF1EE] text-[#4A6B5D] border border-[#CFE0D6]"
-                : "bg-red-50 text-red-700 border border-red-200"
+                : "bg-red-50 dark:bg-[#2D1F1F] text-red-700 dark:text-[#E08A8A] border border-red-200 dark:border-[#4A2C2C]"
             }`}
           >
             {friendFeedback.text}
