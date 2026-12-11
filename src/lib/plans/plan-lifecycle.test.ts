@@ -4,6 +4,8 @@ import {
   computePlanProgress,
   groupPlanProgressByKey,
   makePlanKey,
+  planContainsChapter,
+  resolveReaderCompletionStatus,
 } from "@/lib/plans/plan-lifecycle";
 import { chapterKey, type ChapterRef } from "@/lib/plans/reading-plans";
 
@@ -90,5 +92,40 @@ describe("plan-lifecycle helpers", () => {
     expect(grouped.get("preset:nt-90")?.size).toBe(2);
     expect(grouped.get("circle:c1")?.has(chapterKey("John", 1))).toBe(true);
     expect(grouped.get("custom:none")).toBeUndefined();
+  });
+
+  it("checks chapter membership in a plan sequence", () => {
+    expect(planContainsChapter(JOHN_3, "John", 2)).toBe(true);
+    expect(planContainsChapter(JOHN_3, "John", 4)).toBe(false);
+    expect(planContainsChapter(JOHN_3, "Romans", 1)).toBe(false);
+  });
+
+  it("uses per-plan progress over lifetime history when chapter belongs to an active plan", () => {
+    // Restarted plan: lifetime read is true, but active plan has 0% progress
+    expect(
+      resolveReaderCompletionStatus({
+        hasLifetimeRead: true,
+        matchingActivePlanKeys: ["preset:nt-90"],
+        completedActivePlanKeys: new Set(),
+      })
+    ).toBe(false);
+
+    // Completed in active plan
+    expect(
+      resolveReaderCompletionStatus({
+        hasLifetimeRead: true,
+        matchingActivePlanKeys: ["preset:nt-90"],
+        completedActivePlanKeys: new Set(["preset:nt-90"]),
+      })
+    ).toBe(true);
+
+    // Chapter outside any active plan falls back to lifetime reading_progress
+    expect(
+      resolveReaderCompletionStatus({
+        hasLifetimeRead: true,
+        matchingActivePlanKeys: [],
+        completedActivePlanKeys: new Set(),
+      })
+    ).toBe(true);
   });
 });
