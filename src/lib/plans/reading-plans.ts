@@ -379,6 +379,27 @@ export function resolveUnifiedPlanSequence(
   return expandBooks(plan.books);
 }
 
+/**
+ * Expands and deduplicates all chapters across a custom schedule's slots
+ * in slot order, preventing overlapping tracks from double-counting chapters.
+ */
+export function getScheduleSequence(
+  slots: ReadonlyArray<Pick<CustomScheduleSlot, "track">>
+): ChapterRef[] {
+  const seen = new Set<string>();
+  const seq: ChapterRef[] = [];
+  for (const slot of slots) {
+    for (const ch of resolveTrackSequence(slot.track)) {
+      const k = chapterKey(ch.book, ch.chapter);
+      if (!seen.has(k)) {
+        seen.add(k);
+        seq.push(ch);
+      }
+    }
+  }
+  return seq;
+}
+
 export function getNextUnreadChapters(
   sequence: ChapterRef[],
   completedKeys: { has(key: string): boolean },

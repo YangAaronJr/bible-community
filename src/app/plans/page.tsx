@@ -279,7 +279,15 @@ export default function PlansPage() {
           .update({ is_active: false })
           .eq("user_id", userId),
       ];
-      if (options?.countPreviouslyRead) {
+      if (options?.countPreviouslyRead === false) {
+        ops.push(
+          supabase
+            .from("plan_chapter_progress")
+            .delete()
+            .eq("user_id", userId)
+            .eq("plan_key", makePlanKey("preset", id))
+        );
+      } else if (options?.countPreviouslyRead) {
         const preset = READING_PLAN_PRESETS.find((p) => p.id === id);
         if (preset) {
           const seedRows = buildSeededChapterRows(
@@ -421,7 +429,12 @@ export default function PlansPage() {
   async function handleToggleActiveRestDay(day: number) {
     if (!activeCustom) return;
     const prevRest = activeCustom.rest_days;
-    const nextRest = prevRest.includes(day)
+    const isRemoving = prevRest.includes(day);
+    if (!isRemoving && prevRest.length >= 6) {
+      showToast("Keep at least 1 reading day each week.");
+      return;
+    }
+    const nextRest = isRemoving
       ? prevRest.filter((d) => d !== day)
       : [...prevRest, day];
 
@@ -497,6 +510,13 @@ export default function PlansPage() {
       showToast("Could not delete reading plan. Please try again.");
       return;
     }
+    if (userId) {
+      await supabase
+        .from("plan_chapter_progress")
+        .delete()
+        .eq("user_id", userId)
+        .eq("plan_key", makePlanKey("custom", id));
+    }
     setOpenMenuId(null);
     await loadPlans();
     showToast("Reading plan deleted.");
@@ -544,6 +564,10 @@ export default function PlansPage() {
           await loadPlans();
           return;
         }
+        await supabase
+          .from("profiles")
+          .update({ plan_resting: false })
+          .eq("id", userId);
         await loadPlans();
         showToast(`Synced to "${parsed.custom.title}".`);
       }
@@ -818,7 +842,7 @@ export default function PlansPage() {
                     </button>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {sched.is_active ? (
+                      {!planResting && sched.is_active ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EBF1EE] dark:bg-[#202923] text-[11px] font-semibold text-[#4A6B5D] dark:text-[#7C9A82]">
                           <Check className="w-3 h-3" />
                           Active
@@ -880,7 +904,7 @@ export default function PlansPage() {
             })}
 
             {READING_PLAN_PRESETS.map((preset) => {
-              const isCurrent = !activeCustom && planId === preset.id;
+              const isCurrent = !planResting && !activeCustom && planId === preset.id;
               const isExpanded = expandedPlanIds.has(preset.id);
               return (
                 <div key={preset.id} className="px-4 py-3 space-y-2">

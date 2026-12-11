@@ -41,9 +41,9 @@ import {
   BIBLE_BOOKS,
   READING_PLAN_PRESETS,
   chapterKey,
+  getScheduleSequence,
   isPresetPlanId,
   parseSharedPlan,
-  resolveTrackSequence,
   resolveUnifiedPlanSequence,
   type ChapterRef,
   type CustomScheduleSlot,
@@ -148,11 +148,14 @@ function ReaderContent() {
   const [chapter, setChapter] = useState(initialChapter);
   const [translation, setTranslation] =
     useState<BibleTranslationId>(DEFAULT_TRANSLATION);
+  const [servedTranslationId, setServedTranslationId] =
+    useState<BibleTranslationId>(DEFAULT_TRANSLATION);
   const [translationReady, setTranslationReady] = useState(false);
   const [translationName, setTranslationName] = useState("Berean Standard Bible");
   const [verses, setVerses] = useState<BibleVerse[]>([]);
   const [loadingText, setLoadingText] = useState(true);
   const [textError, setTextError] = useState<string | null>(null);
+  const metadataRequestIdRef = useRef(0);
 
   // Restore saved translation preference from localStorage
   useEffect(() => {
@@ -281,6 +284,11 @@ function ReaderContent() {
             if (res.translation_name) {
               setTranslationName(res.translation_name);
             }
+            if (res.translation_id && isValidTranslation(res.translation_id)) {
+              setServedTranslationId(res.translation_id);
+            } else {
+              setServedTranslationId(translation);
+            }
             setLoadingText(false);
           }
         })
@@ -371,7 +379,8 @@ function ReaderContent() {
       supabase: ReturnType<typeof createClient>,
       uid: string
     ): Promise<{ planKey: string; title: string; sequence: ChapterRef[] }[]> => {
-      const [{ data: activeSched }, { data: profileRow }, { data: circleRow }] =
+      const circleIds = circles.map((c) => c.id);
+      const [{ data: activeSched }, { data: profileRow }, { data: circleRows }] =
         await Promise.all([
           supabase
             .from("custom_schedules")
@@ -386,13 +395,19 @@ function ReaderContent() {
             .select("active_plan_id, plan_resting")
             .eq("id", uid)
             .maybeSingle(),
-          activeCircleId
+          circleIds.length > 0
             ? supabase
                 .from("circles")
                 .select("id, name, shared_plan_id")
-                .eq("id", activeCircleId)
-                .maybeSingle()
-            : Promise.resolve({ data: null }),
+                .in("id", circleIds)
+                .not("shared_plan_id", "is", null)
+            : activeCircleId
+              ? supabase
+                  .from("circles")
+                  .select("id, name, shared_plan_id")
+                  .eq("id", activeCircleId)
+                  .not("shared_plan_id", "is", null)
+              : Promise.resolve({ data: null }),
         ]);
 
       const plans: { planKey: string; title: string; sequence: ChapterRef[] }[] = [];
@@ -402,14 +417,10 @@ function ReaderContent() {
           const slots = Array.isArray(activeSched.schedule_items)
             ? (activeSched.schedule_items as unknown as CustomScheduleSlot[])
             : [];
-          const seq: ChapterRef[] = [];
-          for (const slot of slots) {
-            seq.push(...resolveTrackSequence(slot.track));
-          }
           plans.push({
             planKey: makePlanKey("custom", activeSched.id),
             title: activeSched.title || "Custom Plan",
-            sequence: seq,
+            sequence: getScheduleSequence(slots),
           });
         } else {
           const presetId = isPresetPlanId(profileRow?.active_plan_id)
@@ -426,18 +437,25 @@ function ReaderContent() {
         }
       }
 
-      if (circleRow?.id && circleRow.shared_plan_id) {
-        const parsed = parseSharedPlan(circleRow.shared_plan_id);
+      const orderedCircles = [...(circleRows || [])].sort((a, b) => {
+        if (a.id === activeCircleId) return -1;
+        if (b.id === activeCircleId) return 1;
+        return 0;
+      });
+      const chosenCircle = orderedCircles[0] ?? null;
+
+      if (chosenCircle?.id && chosenCircle.shared_plan_id) {
+        const parsed = parseSharedPlan(chosenCircle.shared_plan_id);
         if (parsed?.kind === "preset") {
           plans.push({
-            planKey: makePlanKey("circle", circleRow.id),
-            title: `${circleRow.name}: ${parsed.preset.title}`,
+            planKey: makePlanKey("circle", chosenCircle.id),
+            title: `${chosenCircle.name}: ${parsed.preset.title}`,
             sequence: parsed.preset.sequence,
           });
         } else if (parsed?.kind === "custom") {
           plans.push({
-            planKey: makePlanKey("circle", circleRow.id),
-            title: `${circleRow.name}: ${parsed.custom.title}`,
+            planKey: makePlanKey("circle", chosenCircle.id),
+            title: `${chosenCircle.name}: ${parsed.custom.title}`,
             sequence: resolveUnifiedPlanSequence({
               presetId: null,
               books: parsed.custom.books,
@@ -448,12 +466,13 @@ function ReaderContent() {
 
       return plans;
     },
-    [activeCircleId]
+    [activeCircleId, circles]
   );
 
   // Load chapter completion state, private highlights + circle verse notes
   const loadChapterMetadata = useCallback(async () => {
     if (!userId) return;
+    const reqId = ++metadataRequestIdRef.current;
     const supabase = createClient();
 
     const [{ data: prog }, { data: highlightRows }, activePlans] =
@@ -473,6 +492,7 @@ function ReaderContent() {
           .eq("chapter", chapter),
         resolveActivePlansForReader(supabase, userId),
       ]);
+    if (reqId !== metadataRequestIdRef.current) return;
 
     const matchingPlanKeys = activePlans
       .filter((p) => planContainsChapter(p.sequence, book, chapter))
@@ -487,6 +507,7 @@ function ReaderContent() {
         .in("plan_key", matchingPlanKeys)
         .eq("book", book)
         .eq("chapter", chapter);
+      if (reqId !== metadataRequestIdRef.current) return;
       completedPlanKeys = new Set((planProgRows || []).map((r) => r.plan_key));
     }
 
@@ -515,6 +536,7 @@ function ReaderContent() {
       .eq("book", book)
       .eq("chapter", chapter)
       .order("created_at", { ascending: true });
+    if (reqId !== metadataRequestIdRef.current) return;
 
     if (!rawNotes || rawNotes.length === 0) {
       setNotes([]);
@@ -526,6 +548,7 @@ function ReaderContent() {
       .from("profiles")
       .select("id, display_name")
       .in("id", authorIds);
+    if (reqId !== metadataRequestIdRef.current) return;
 
     const nameMap = new Map(
       (profiles || []).map((p) => [p.id, p.display_name])
@@ -779,25 +802,47 @@ function ReaderContent() {
       if (completionState.completed) {
         if (matchingPlanKeys.length > 0) {
           // Only unmark per-plan progress so lifetime Journey history is preserved
-          await supabase
+          const { error: delError } = await supabase
             .from("plan_chapter_progress")
             .delete()
             .eq("user_id", userId)
             .in("plan_key", matchingPlanKeys)
             .eq("book", book)
             .eq("chapter", chapter);
+          if (delError) return;
         } else {
-          await supabase
+          const { error: delError } = await supabase
             .from("reading_progress")
             .delete()
             .eq("user_id", userId)
             .eq("book", book)
             .eq("chapter", chapter);
+          if (delError) return;
         }
         setCompletionState({ completed: false, physical: false });
       } else {
         const nowIso = new Date().toISOString();
-        await Promise.all([
+        const currentKey = chapterKey(book, chapter);
+
+        // Snapshot existing progress before upserting so already-complete plans don't insert duplicate completions
+        const priorByKey = new Map<string, Set<string>>();
+        if (matchingPlans.length > 0) {
+          const { data: priorRows } = await supabase
+            .from("plan_chapter_progress")
+            .select("plan_key, book, chapter")
+            .eq("user_id", userId)
+            .in("plan_key", matchingPlanKeys);
+          for (const row of priorRows || []) {
+            let set = priorByKey.get(row.plan_key);
+            if (!set) {
+              set = new Set<string>();
+              priorByKey.set(row.plan_key, set);
+            }
+            set.add(chapterKey(row.book, row.chapter));
+          }
+        }
+
+        const [rpRes, pcpRes] = await Promise.all([
           supabase.from("reading_progress").upsert(
             {
               user_id: userId,
@@ -819,31 +864,21 @@ function ReaderContent() {
                 })),
                 { onConflict: "user_id,plan_key,book,chapter" }
               )
-            : Promise.resolve(),
+            : Promise.resolve({ error: null }),
         ]);
 
-        // Record plan_completions if any matching active plan just hit 100%
+        if (rpRes.error || pcpRes.error) return;
+
+        // Record plan_completions only for matching active plans transitioning from incomplete -> 100%
         if (matchingPlans.length > 0) {
-          const { data: allPlanRows } = await supabase
-            .from("plan_chapter_progress")
-            .select("plan_key, book, chapter")
-            .eq("user_id", userId)
-            .in("plan_key", matchingPlanKeys);
-
-          const byKey = new Map<string, Set<string>>();
-          for (const row of allPlanRows || []) {
-            let set = byKey.get(row.plan_key);
-            if (!set) {
-              set = new Set<string>();
-              byKey.set(row.plan_key, set);
-            }
-            set.add(chapterKey(row.book, row.chapter));
-          }
-
           const completedInserts = matchingPlans
             .filter((plan) => {
-              const keys = byKey.get(plan.planKey) ?? new Set<string>();
-              return computePlanProgress(plan.sequence, keys).isComplete;
+              const priorKeys = priorByKey.get(plan.planKey) ?? new Set<string>();
+              const wasComplete = computePlanProgress(plan.sequence, priorKeys).isComplete;
+              if (wasComplete) return false;
+              const nextKeys = new Set(priorKeys);
+              nextKeys.add(currentKey);
+              return computePlanProgress(plan.sequence, nextKeys).isComplete;
             })
             .map((plan) => ({
               user_id: userId,
@@ -1171,7 +1206,7 @@ function ReaderContent() {
         <VerseActionTray
           book={book}
           chapter={chapter}
-          translationId={translation}
+          translationId={servedTranslationId}
           selectedVerses={selectedVerses}
           isSignedIn={Boolean(userId)}
           activeHighlightColor={activeHighlightColor}

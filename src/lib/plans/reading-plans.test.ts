@@ -8,6 +8,7 @@ import {
   encodeSharedCustomPlan,
   formatPlanDurationSummary,
   getNextUnreadChapters,
+  getScheduleSequence,
   getSharedPlanTitle,
   isPresetPlanId,
   isRestDay,
@@ -140,6 +141,18 @@ describe("reading-plans", () => {
       expect(
         getNextUnreadChapters(seq, new Set(["Jude::1", "Philemon::1"]), 1)
       ).toEqual([{ book: "Jude", chapter: 1 }]);
+    });
+
+    it("deduplicates overlapping tracks in getScheduleSequence", () => {
+      const seq = getScheduleSequence([
+        { track: "Jude, Philemon" },
+        { track: "Philemon, 3 John" },
+      ]);
+      expect(seq).toEqual([
+        { book: "Jude", chapter: 1 },
+        { book: "Philemon", chapter: 1 },
+        { book: "3 John", chapter: 1 },
+      ]);
     });
 
     it("checks Sabbath rest days", () => {

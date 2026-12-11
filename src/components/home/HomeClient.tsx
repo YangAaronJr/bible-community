@@ -36,6 +36,7 @@ import {
   chapterKey,
   combineDailyReadings,
   getNextUnreadChapters,
+  getScheduleSequence,
   isPresetPlanId,
   isRestDay,
   parseSharedPlan,
@@ -43,6 +44,7 @@ import {
   resolveUnifiedPlanSequence,
   type ChapterRef,
   type CustomScheduleSlot,
+  type DailyReadingSource,
   type ReadingPlanPreset,
   type UnifiedPlan,
 } from "@/lib/plans/reading-plans";
@@ -588,7 +590,7 @@ export default function HomeClient({
   const [loading, setLoading] = useState(initialUserId !== null);
   const [planId, setPlanId] = useState<"nt-90" | "gospels-psalms">("nt-90");
   const [planResting, setPlanResting] = useState(false);
-  const [progressMap, setProgressMap] = useState<Map<string, ProgressEntry>>(
+  const [, setProgressMap] = useState<Map<string, ProgressEntry>>(
     new Map()
   );
   const [planProgressByKey, setPlanProgressByKey] = useState<
@@ -648,8 +650,24 @@ export default function HomeClient({
   useEffect(() => {
     if (!userId) return;
     const supabase = createClient();
+    let cancelled = false;
+    let requestId = 0;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const runRefresh = () => {
+      const currentReqId = ++requestId;
+      void fetchHomeSnapshot()
+        .then((snap) => {
+          if (!cancelled && currentReqId === requestId) {
+            applySnapshot(snap);
+          }
+        })
+        .catch(() => {});
+    };
+
     const refreshSnapshot = () => {
-      void fetchHomeSnapshot().then(applySnapshot).catch(() => {});
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(runRefresh, 280);
     };
 
     const channel = supabase
@@ -704,12 +722,18 @@ export default function HomeClient({
     window.addEventListener("focus", refreshSnapshot);
 
     return () => {
+      cancelled = true;
+      if (debounceTimer) clearTimeout(debounceTimer);
       window.removeEventListener("focus", refreshSnapshot);
       supabase.removeChannel(channel);
     };
   }, [userId, applySnapshot]);
 
-  async function togglePhysicalBible(book: string, chapter: number) {
+  async function togglePhysicalBible(
+    book: string,
+    chapter: number,
+    source: DailyReadingSource
+  ) {
     if (!userId) return;
     const key = chapterKey(book, chapter);
     setBusyKey(key);
@@ -729,20 +753,33 @@ export default function HomeClient({
       : null;
 
     const isCheckedInPlan =
-      personalSet.has(key) || Boolean(circleSet?.has(key));
+      source === "circle"
+        ? Boolean(circleSet?.has(key))
+        : source === "both"
+          ? personalSet.has(key) && Boolean(circleSet?.has(key))
+          : personalSet.has(key);
 
     try {
       if (isCheckedInPlan) {
-        const planKeysToDelete = [activePersonalPlanKey];
-        if (activeCirclePlanKey) planKeysToDelete.push(activeCirclePlanKey);
+        const planKeysToDelete: string[] = [];
+        if (source !== "circle" && !planResting) {
+          planKeysToDelete.push(activePersonalPlanKey);
+        }
+        if (source !== "personal" && activeCirclePlanKey) {
+          planKeysToDelete.push(activeCirclePlanKey);
+        }
 
-        await supabase
+        if (planKeysToDelete.length === 0) return;
+
+        const { error: deleteError } = await supabase
           .from("plan_chapter_progress")
           .delete()
           .eq("user_id", userId)
           .in("plan_key", planKeysToDelete)
           .eq("book", book)
           .eq("chapter", chapter);
+
+        if (deleteError) return;
 
         setPlanProgressByKey((prev) => {
           const next = new Map(prev);
@@ -787,7 +824,7 @@ export default function HomeClient({
             ? computePlanProgress(circleSequence, circleSet).isComplete
             : false;
 
-        await Promise.all([
+        const [rpRes, pcpRes] = await Promise.all([
           supabase.from("reading_progress").upsert(
             {
               user_id: userId,
@@ -809,21 +846,39 @@ export default function HomeClient({
                 })),
                 { onConflict: "user_id,plan_key,book,chapter" }
               )
-            : Promise.resolve(),
+            : Promise.resolve({ error: null }),
         ]);
 
-        const nextProgressMap = new Map(progressMap);
-        nextProgressMap.set(key, { book, chapter, read_in_physical_bible: true });
-        setProgressMap(nextProgressMap);
+        if (rpRes.error || pcpRes.error) return;
 
-        const nextPlanMap = new Map(planProgressByKey);
-        for (const pk of planKeysToUpsert) {
-          const copy = new Set(nextPlanMap.get(pk) ?? []);
-          copy.add(key);
-          nextPlanMap.set(pk, copy);
-        }
-        setPlanProgressByKey(nextPlanMap);
+        setProgressMap((prev) => {
+          const next = new Map(prev);
+          next.set(key, { book, chapter, read_in_physical_bible: true });
+          return next;
+        });
+
+        setPlanProgressByKey((prev) => {
+          const next = new Map(prev);
+          for (const pk of planKeysToUpsert) {
+            const copy = new Set(next.get(pk) ?? []);
+            copy.add(key);
+            next.set(pk, copy);
+          }
+          return next;
+        });
         setRecentlyCompletedKeys((prev) => new Set(prev).add(key));
+
+        const nextPersonalSet = new Set(personalSet);
+        if (planKeysToUpsert.includes(activePersonalPlanKey)) {
+          nextPersonalSet.add(key);
+        }
+        const nextCircleSet = new Set(circleSet ?? []);
+        if (
+          activeCirclePlanKey &&
+          planKeysToUpsert.includes(activeCirclePlanKey)
+        ) {
+          nextCircleSet.add(key);
+        }
 
         // Record completion archive if this chapter finished 100% of a plan
         if (
@@ -832,7 +887,7 @@ export default function HomeClient({
         ) {
           const nextProg = computePlanProgress(
             effectiveSequence,
-            nextPlanMap.get(activePersonalPlanKey) ?? new Set<string>()
+            nextPersonalSet
           );
           if (nextProg.isComplete) {
             await supabase.from("plan_completions").insert({
@@ -852,7 +907,7 @@ export default function HomeClient({
         ) {
           const nextCircleProg = computePlanProgress(
             circleSequence,
-            nextPlanMap.get(activeCirclePlanKey) ?? new Set<string>()
+            nextCircleSet
           );
           if (nextCircleProg.isComplete) {
             await supabase.from("plan_completions").insert({
@@ -1121,20 +1176,7 @@ export default function HomeClient({
 
   const effectiveSequence: ChapterRef[] =
     activeCustomSchedule && activeCustomSchedule.schedule_items.length > 0
-      ? (() => {
-          const seen = new Set<string>();
-          const seq: ChapterRef[] = [];
-          for (const slot of activeCustomSchedule.schedule_items) {
-            for (const ch of resolveTrackSequence(slot.track)) {
-              const k = chapterKey(ch.book, ch.chapter);
-              if (!seen.has(k)) {
-                seen.add(k);
-                seq.push(ch);
-              }
-            }
-          }
-          return seq;
-        })()
+      ? getScheduleSequence(activeCustomSchedule.schedule_items)
       : activePlan.sequence;
 
   const activePersonalPlanKey = activeCustomSchedule
@@ -1176,14 +1218,18 @@ export default function HomeClient({
     planResting || personalRest || isPersonalPlanComplete
       ? []
       : activeCustomSchedule && activeCustomSchedule.schedule_items.length > 0
-        ? activeCustomSchedule.schedule_items.flatMap((slot) =>
-            getNextUnreadChapters(
-              resolveTrackSequence(slot.track),
+        ? activeCustomSchedule.schedule_items.flatMap((slot) => {
+            const seq = resolveTrackSequence(slot.track);
+            if (computePlanProgress(seq, personalPlanCompletedKeys).isComplete) {
+              return [];
+            }
+            return getNextUnreadChapters(
+              seq,
               personalPlanCompletedKeys,
               slot.chaptersPerDay || 1,
               recentlyCompletedKeys
-            ).map((ch) => ({ ...ch, timeOfDay: slot.timeOfDay }))
-          )
+            ).map((ch) => ({ ...ch, timeOfDay: slot.timeOfDay }));
+          })
         : getNextUnreadChapters(
             activePlan.sequence,
             personalPlanCompletedKeys,
@@ -1375,6 +1421,34 @@ export default function HomeClient({
                 </Link>
               </div>
             </div>
+          ) : combinedReadings.length === 0 && !personalRest && !circleRest && isCirclePlanComplete ? (
+            <div className="text-center py-2 space-y-3">
+              <span className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-[#EBF1EE] text-[#4A6B5D] mx-auto">
+                <Award className="w-5 h-5" />
+              </span>
+              <div>
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#4A6B5D]">
+                  Circle Plan Completed
+                </span>
+                <h2 className="font-editorial text-xl font-semibold text-[#1F2937] mt-0.5">
+                  {activeCirclePlan?.title || "Shared Circle Plan"}
+                </h2>
+                <p className="text-xs text-[#6B7280] mt-1 max-w-sm mx-auto">
+                  You&apos;ve finished all {circleSequence.length} chapters in{" "}
+                  <strong>{activeCirclePlan?.circleName || "your Circle"}</strong>
+                  &apos;s plan.
+                </p>
+              </div>
+              <div className="pt-1">
+                <Link
+                  href="/reader"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F4F1EA] hover:bg-[#EAE5DA] border border-[#E6E1D6] text-xs font-medium text-[#1F2937]"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-[#4A6B5D]" />
+                  <span>Open Reader Freely</span>
+                </Link>
+              </div>
+            </div>
           ) : combinedReadings.length === 0 ? (
             <div className="text-center py-2 space-y-2">
               <span className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-[#EBF1EE] text-[#4A6B5D] mx-auto">
@@ -1409,6 +1483,33 @@ export default function HomeClient({
             </div>
           ) : (
             <>
+              {isPersonalPlanComplete && (
+                <div className="rounded-xl bg-[#EBF1EE]/70 border border-[#CFE0D6] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Award className="w-4 h-4 text-[#4A6B5D] shrink-0" />
+                    <span className="text-xs text-[#1F2937] truncate">
+                      Finished <strong>{activeCustomSchedule?.title || activePlan.title}</strong>!
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Link
+                      href="/plans"
+                      className="px-2.5 py-1 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] text-white text-[11px] font-medium transition-colors"
+                    >
+                      Next plan
+                    </Link>
+                    <button
+                      type="button"
+                      disabled={planActionBusy}
+                      onClick={handleRestartActivePlan}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-[#CFE0D6] hover:bg-[#F4F1EA] text-[11px] font-medium text-[#1F2937] transition-colors cursor-pointer"
+                    >
+                      Restart
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#4A6B5D]">
                   Today&apos;s Reading
@@ -1425,7 +1526,10 @@ export default function HomeClient({
                   const checked =
                     item.source === "circle"
                       ? circlePlanCompletedKeys.has(key)
-                      : personalPlanCompletedKeys.has(key);
+                      : item.source === "both"
+                        ? personalPlanCompletedKeys.has(key) &&
+                          circlePlanCompletedKeys.has(key)
+                        : personalPlanCompletedKeys.has(key);
                   const sourceLabel =
                     item.source === "both"
                       ? `Personal · ${item.circleName || "Circle"}`
@@ -1468,7 +1572,11 @@ export default function HomeClient({
                             type="button"
                             disabled={busyKey === key}
                             onClick={() =>
-                              togglePhysicalBible(item.book, item.chapter)
+                              togglePhysicalBible(
+                                item.book,
+                                item.chapter,
+                                item.source
+                              )
                             }
                             title="Mark chapter as read using your physical Bible"
                             className={`py-2 px-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
