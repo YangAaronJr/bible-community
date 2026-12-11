@@ -81,10 +81,26 @@ describe("circle gatherings helpers", () => {
     expect(oneTime).not.toContain("RRULE:");
   });
 
-  it("sanitizes .ics filenames cleanly", () => {
+  it("sanitizes .ics filenames cleanly using local date", () => {
+    const d = new Date(2026, 11, 12, 19, 0, 0);
     expect(
-      buildGatheringIcsFilename("Friday Night Study!", "2026-12-12T02:00:00.000Z")
+      buildGatheringIcsFilename("Friday Night Study!", d.toISOString())
     ).toBe("friday-night-study-2026-12-12.ics");
+  });
+
+  it("preserves local wall-clock hour across DST transitions in computeNextOccurrenceIso", () => {
+    const beforeSpringDst = new Date(2026, 2, 6, 19, 0, 0); // Mar 6, 2026 7:00 PM local
+    const nextIso = computeNextOccurrenceIso(
+      beforeSpringDst.toISOString(),
+      "weekly",
+      beforeSpringDst.getTime()
+    );
+    const nextDate = new Date(nextIso);
+    expect(nextDate.getFullYear()).toBe(2026);
+    expect(nextDate.getMonth()).toBe(2);
+    expect(nextDate.getDate()).toBe(13);
+    expect(nextDate.getHours()).toBe(19);
+    expect(nextDate.getMinutes()).toBe(0);
   });
 
   it("detects past gatherings and computes next occurrence", () => {

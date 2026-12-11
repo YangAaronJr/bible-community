@@ -223,6 +223,9 @@ export default function ChatThread({
   const [signedImageUrls, setSignedImageUrls] = useState<
     Record<string, string>
   >({});
+  const [failedImageKeys, setFailedImageKeys] = useState<
+    Record<string, boolean>
+  >({});
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
@@ -567,16 +570,28 @@ export default function ChatThread({
     supabase.storage
       .from("notebook-uploads")
       .createSignedUrls(uniquePaths, 3600)
-      .then(({ data }) => {
-        if (cancelled || !data) return;
+      .then(({ data, error: signErr }) => {
+        if (cancelled) return;
         const updates: Record<string, string> = {};
-        for (const item of data) {
-          if (item.path) {
-            const raws = pathToRaw.get(item.path) || [];
+        const failures: Record<string, boolean> = {};
+        if (signErr || !data) {
+          for (const raws of pathToRaw.values()) {
             for (const raw of raws) {
               resolvedImageKeysRef.current.add(raw);
-              if (item.signedUrl) {
-                updates[raw] = item.signedUrl;
+              failures[raw] = true;
+            }
+          }
+        } else {
+          for (const item of data) {
+            if (item.path) {
+              const raws = pathToRaw.get(item.path) || [];
+              for (const raw of raws) {
+                resolvedImageKeysRef.current.add(raw);
+                if (item.signedUrl) {
+                  updates[raw] = item.signedUrl;
+                } else {
+                  failures[raw] = true;
+                }
               }
             }
           }
@@ -584,8 +599,23 @@ export default function ChatThread({
         if (Object.keys(updates).length > 0) {
           setSignedImageUrls((prev) => ({ ...prev, ...updates }));
         }
+        if (Object.keys(failures).length > 0) {
+          setFailedImageKeys((prev) => ({ ...prev, ...failures }));
+        }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (cancelled) return;
+        const failures: Record<string, boolean> = {};
+        for (const raws of pathToRaw.values()) {
+          for (const raw of raws) {
+            resolvedImageKeysRef.current.add(raw);
+            failures[raw] = true;
+          }
+        }
+        if (Object.keys(failures).length > 0) {
+          setFailedImageKeys((prev) => ({ ...prev, ...failures }));
+        }
+      });
 
     return () => {
       cancelled = true;
@@ -1424,6 +1454,10 @@ export default function ChatThread({
                             className="w-full max-h-64 object-cover"
                           />
                         </div>
+                      ) : failedImageKeys[msg.image_url] ? (
+                        <div className="mb-2 h-24 rounded-xl border border-[#E6E1D6] bg-[#FAF9F6] flex items-center justify-center text-[11px] text-[#6B7280]">
+                          Image unavailable
+                        </div>
                       ) : (
                         <div className="mb-2 h-32 rounded-xl border border-[#E6E1D6] bg-[#FAF9F6] flex items-center justify-center text-[11px] text-[#6B7280]">
                           <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
@@ -1715,17 +1749,32 @@ export default function ChatThread({
         </div>
       )}
 
+      {/* Transient Error Strip (independent from compose mode so dismissing doesn't wipe drafts) */}
+      {error && (
+        <div
+          role="alert"
+          className="px-4 py-2 bg-[#FBF2F2] border-t border-[#EED3D3] flex items-center justify-between gap-2 text-xs text-[#9B3A3A] shrink-0"
+        >
+          <span className="truncate">{error}</span>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setError(null)}
+            className="text-[#9B3A3A] hover:opacity-75 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Active Topic / Photo / Prayer / Verse Banner */}
       {(previewUrl ||
         composeMode === "thread" ||
         composeMode === "prayer" ||
-        composeMode === "verse" ||
-        error) && (
+        composeMode === "verse") && (
         <div className="px-4 py-2 bg-[#F4F1EA] border-t border-[#E6E1D6] flex items-center justify-between gap-2 text-xs shrink-0">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            {error ? (
-              <span className="text-red-600 truncate">{error}</span>
-            ) : composeMode === "thread" ? (
+            {composeMode === "thread" ? (
               <div className="flex items-center gap-2 flex-1 min-w-0">
                 <MessagesSquare className="w-3.5 h-3.5 text-[#4A6B5D] shrink-0" />
                 <input

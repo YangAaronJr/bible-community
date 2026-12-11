@@ -1279,6 +1279,12 @@ function ReaderContent() {
           initialVerseEnd={reflectTarget.end}
           maxVerse={verses[verses.length - 1]?.verse || reflectTarget.end}
           verseText={reflectTarget.verseText}
+          getVerseRangeText={(start, end) =>
+            verses
+              .filter((v) => v.verse >= start && v.verse <= end)
+              .map((v) => v.text)
+              .join(" ")
+          }
           circles={circles}
           activeCircleId={activeCircleId}
           currentUserId={userId}
