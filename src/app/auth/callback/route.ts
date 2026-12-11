@@ -3,7 +3,12 @@ import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 
 function getSafeNextPath(rawNext: string | null): string {
-  if (!rawNext || !rawNext.startsWith("/") || rawNext.startsWith("//")) {
+  if (
+    !rawNext ||
+    !rawNext.startsWith("/") ||
+    rawNext.startsWith("//") ||
+    rawNext.startsWith("/\\")
+  ) {
     return "/";
   }
   return rawNext;
@@ -37,9 +42,12 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const errorMessage =
+    type === "recovery"
+      ? "Your reset link is invalid or has expired. Please request a new one."
+      : "Your sign-in link is invalid or has expired. Please try again.";
+
   return NextResponse.redirect(
-    `${origin}/login?error=${encodeURIComponent(
-      "Your reset link is invalid or has expired. Please request a new one."
-    )}`
+    `${origin}/login?error=${encodeURIComponent(errorMessage)}`
   );
 }
