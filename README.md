@@ -215,7 +215,7 @@ Selah is designed for private small-group fellowship and enforces authorization 
 
 ## How to Contribute
 
-We use a **`staging` → `main`** Pull Request workflow (see [`AGENTS.md`](./AGENTS.md)):
+We use a **`staging` → `main`** Pull Request workflow (see [`CONTRIBUTING.md`](./CONTRIBUTING.md) and [`AGENTS.md`](./AGENTS.md)):
 
 1. Never commit directly to `main` or `staging`.
 2. Create a descriptive branch from **`staging`** (e.g., `fix/reader-scroll-position-123` or `feat/audio-player-29`).
@@ -233,7 +233,7 @@ We use a **`staging` → `main`** Pull Request workflow (see [`AGENTS.md`](./AGE
 
 ## What's Next
 
-Active roadmap items tracked in [GitHub Issues](https://github.com/YangAaronJr/bible-community/issues):
+See [`CHANGELOG.md`](./CHANGELOG.md) for released changes, and [GitHub Issues](https://github.com/YangAaronJr/bible-community/issues) for active roadmap items:
 
 - **Reader Enhancements:** Audio Bible Player (`#29`), Bible Keyword Search (`#113`), Additional Bible Versions (`#129`), Offline Scripture Caching (`#103`)
 - **Fellowship & Planning:** Full In-App Calendar View (`#156`), Improved Notebook OCR (`#87`)
@@ -253,6 +253,7 @@ This project is currently unlicensed / all rights reserved. Add a `LICENSE` file
 - [HelloAO Free Use Bible API](https://bible.helloao.org) & [bible-api.com](https://bible-api.com) for open Scripture access
 - [Berean Standard Bible (BSB)](https://berean.bible), World English Bible (WEB), KJV, and ASV public-domain / open-licensed translations
 - [Supabase](https://supabase.com), [Next.js](https://nextjs.org), [TipTap](https://tiptap.dev), [Tesseract.js](https://tesseract.projectnaptha.com/), and [Lucide](https://lucide.dev)
+- README structure inspired by Giorgi Kobaidze's [15 Essential Sections Every README Needs](https://dev.to/georgekobaidze/15-essential-sections-every-readme-needs-give-your-project-what-it-deserves-fie)
 
 ---
 
