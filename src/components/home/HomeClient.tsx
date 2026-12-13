@@ -30,6 +30,7 @@ import {
   computePlanProgress,
   groupPlanProgressByKey,
   makePlanKey,
+  shouldRecordPlanCompletion,
 } from "@/lib/plans/plan-lifecycle";
 import {
   READING_PLAN_PRESETS,
@@ -762,10 +763,16 @@ export default function HomeClient({
     try {
       if (isCheckedInPlan) {
         const planKeysToDelete: string[] = [];
-        if (source !== "circle" && !planResting) {
+        if (
+          !planResting &&
+          effectiveSequence.some((c) => chapterKey(c.book, c.chapter) === key)
+        ) {
           planKeysToDelete.push(activePersonalPlanKey);
         }
-        if (source !== "personal" && activeCirclePlanKey) {
+        if (
+          activeCirclePlanKey &&
+          circleSequence.some((c) => chapterKey(c.book, c.chapter) === key)
+        ) {
           planKeysToDelete.push(activeCirclePlanKey);
         }
 
@@ -881,40 +888,68 @@ export default function HomeClient({
         }
 
         // Record completion archive if this chapter finished 100% of a plan
+        const newlyCompletedPlans: Array<{
+          planKey: string;
+          title: string;
+          totalChapters: number;
+        }> = [];
         if (
           !wasPersonalComplete &&
-          planKeysToUpsert.includes(activePersonalPlanKey)
+          planKeysToUpsert.includes(activePersonalPlanKey) &&
+          computePlanProgress(effectiveSequence, nextPersonalSet).isComplete
         ) {
-          const nextProg = computePlanProgress(
-            effectiveSequence,
-            nextPersonalSet
-          );
-          if (nextProg.isComplete) {
-            await supabase.from("plan_completions").insert({
-              user_id: userId,
-              plan_key: activePersonalPlanKey,
-              plan_title: activeCustomSchedule?.title || activePlan.title,
-              total_chapters: effectiveSequence.length,
-              completed_at: nowIso,
-            });
-          }
+          newlyCompletedPlans.push({
+            planKey: activePersonalPlanKey,
+            title: activeCustomSchedule?.title || activePlan.title,
+            totalChapters: effectiveSequence.length,
+          });
         }
         if (
           activeCirclePlanKey &&
           activeCirclePlan &&
           !wasCircleComplete &&
-          planKeysToUpsert.includes(activeCirclePlanKey)
+          planKeysToUpsert.includes(activeCirclePlanKey) &&
+          computePlanProgress(circleSequence, nextCircleSet).isComplete
         ) {
-          const nextCircleProg = computePlanProgress(
-            circleSequence,
-            nextCircleSet
-          );
-          if (nextCircleProg.isComplete) {
+          newlyCompletedPlans.push({
+            planKey: activeCirclePlanKey,
+            title: activeCirclePlan.title,
+            totalChapters: circleSequence.length,
+          });
+        }
+
+        for (const completedPlan of newlyCompletedPlans) {
+          const [{ data: latestComp }, { data: planRows }] = await Promise.all([
+            supabase
+              .from("plan_completions")
+              .select("completed_at")
+              .eq("user_id", userId)
+              .eq("plan_key", completedPlan.planKey)
+              .order("completed_at", { ascending: false })
+              .limit(1)
+              .maybeSingle(),
+            supabase
+              .from("plan_chapter_progress")
+              .select("book, chapter, completed_at")
+              .eq("user_id", userId)
+              .eq("plan_key", completedPlan.planKey)
+              .order("completed_at", { ascending: true })
+              .limit(2),
+          ]);
+          const earliestOther = (planRows || []).find(
+            (r) => !(r.book === book && r.chapter === chapter)
+          )?.completed_at;
+          if (
+            shouldRecordPlanCompletion({
+              latestCompletionAt: latestComp?.completed_at,
+              earliestOtherChapterAt: earliestOther,
+            })
+          ) {
             await supabase.from("plan_completions").insert({
               user_id: userId,
-              plan_key: activeCirclePlanKey,
-              plan_title: activeCirclePlan.title,
-              total_chapters: circleSequence.length,
+              plan_key: completedPlan.planKey,
+              plan_title: completedPlan.title,
+              total_chapters: completedPlan.totalChapters,
               completed_at: nowIso,
             });
           }

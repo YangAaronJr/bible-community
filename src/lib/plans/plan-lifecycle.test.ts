@@ -8,6 +8,7 @@ import {
   makePlanKey,
   planContainsChapter,
   resolveReaderCompletionStatus,
+  shouldRecordPlanCompletion,
 } from "@/lib/plans/plan-lifecycle";
 import { chapterKey, type ChapterRef } from "@/lib/plans/reading-plans";
 
@@ -185,5 +186,48 @@ describe("plan-lifecycle helpers", () => {
         completed_at: "2026-12-12T18:00:00.000Z",
       },
     ]);
+  });
+
+  it("prevents duplicate plan_completions unless the plan was restarted", () => {
+    // First-ever completion -> record
+    expect(
+      shouldRecordPlanCompletion({
+        latestCompletionAt: null,
+        earliestOtherChapterAt: "2026-12-01T10:00:00.000Z",
+      })
+    ).toBe(true);
+
+    // Toggled last chapter off & on without restarting (earlier chapters predate latestCompletionAt) -> skip
+    expect(
+      shouldRecordPlanCompletion({
+        latestCompletionAt: "2026-12-10T10:00:00.000Z",
+        earliestOtherChapterAt: "2026-12-01T10:00:00.000Z",
+      })
+    ).toBe(false);
+
+    // Restarted plan (all chapters completed after previous completion) -> record
+    expect(
+      shouldRecordPlanCompletion({
+        latestCompletionAt: "2026-12-10T10:00:00.000Z",
+        earliestOtherChapterAt: "2026-12-11T09:00:00.000Z",
+      })
+    ).toBe(true);
+
+    // 1-chapter plan toggled within 5 min -> skip; after 5 min -> record
+    const t0 = new Date("2026-12-10T10:00:00.000Z").getTime();
+    expect(
+      shouldRecordPlanCompletion({
+        latestCompletionAt: "2026-12-10T10:00:00.000Z",
+        earliestOtherChapterAt: null,
+        nowMs: t0 + 60_000,
+      })
+    ).toBe(false);
+    expect(
+      shouldRecordPlanCompletion({
+        latestCompletionAt: "2026-12-10T10:00:00.000Z",
+        earliestOtherChapterAt: null,
+        nowMs: t0 + 10 * 60_000,
+      })
+    ).toBe(true);
   });
 });
