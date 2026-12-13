@@ -16,6 +16,7 @@ import { chapterKey, type BibleBook } from "@/lib/plans/reading-plans";
 
 interface WaystoneTrailProps {
   completedByBook: Map<string, Set<number>>;
+  isChapterRead?: (book: string, chapter: number) => boolean;
   notesByBookChapter: Map<string, PrivateVerseNote[]>;
   todayChapterKeys: Set<string>;
   plannedChapterKeys: Set<string>;
@@ -221,6 +222,7 @@ function SCurveTrail({
 
 export default function WaystoneTrail({
   completedByBook,
+  isChapterRead,
   notesByBookChapter,
   todayChapterKeys,
   plannedChapterKeys,
@@ -669,11 +671,18 @@ export default function WaystoneTrail({
               `${activeNotesModal.bookName}:${activeNotesModal.chapter}`
             ) ?? []
           }
-          isRead={Boolean(
-            completedByBook
-              .get(activeNotesModal.bookName)
-              ?.has(activeNotesModal.chapter)
-          )}
+          isRead={
+            isChapterRead
+              ? isChapterRead(
+                  activeNotesModal.bookName,
+                  activeNotesModal.chapter
+                )
+              : Boolean(
+                  completedByBook
+                    .get(activeNotesModal.bookName)
+                    ?.has(activeNotesModal.chapter)
+                )
+          }
           savingRead={
             savingChapterKey ===
             chapterKey(activeNotesModal.bookName, activeNotesModal.chapter)

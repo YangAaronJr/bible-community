@@ -109,6 +109,9 @@ export default function CircleDocsView({
         titleSaveTimerRef.current = null;
       }
 
+      const sentContent = hasContent ? pendingContent : null;
+      const sentTitle = hasTitle ? pendingTitle : null;
+
       const updatePayload: {
         content?: string;
         title?: string;
@@ -118,8 +121,8 @@ export default function CircleDocsView({
         updated_by: currentUserId,
         updated_at: new Date().toISOString(),
       };
-      if (hasContent) updatePayload.content = pendingContent.html;
-      if (hasTitle) updatePayload.title = pendingTitle.title;
+      if (sentContent) updatePayload.content = sentContent.html;
+      if (sentTitle) updatePayload.title = sentTitle.title;
 
       const supabase = createClient();
       const expectedUpdatedAt = baseUpdatedAtRef.current[docId];
@@ -157,15 +160,35 @@ export default function CircleDocsView({
 
       const savedRow = updatedRows[0] as CircleDocRow;
       baseUpdatedAtRef.current[docId] = savedRow.updated_at;
-      if (pendingContentRef.current?.docId === docId) {
+      if (sentContent && pendingContentRef.current === sentContent) {
         pendingContentRef.current = null;
       }
-      if (pendingTitleRef.current?.docId === docId) {
+      if (sentTitle && pendingTitleRef.current === sentTitle) {
         pendingTitleRef.current = null;
       }
-      setDocs((prev) => prev.map((d) => (d.id === docId ? savedRow : d)));
+      const newerContent =
+        pendingContentRef.current?.docId === docId
+          ? pendingContentRef.current.html
+          : null;
+      const newerTitle =
+        pendingTitleRef.current?.docId === docId
+          ? pendingTitleRef.current.title
+          : null;
+      setDocs((prev) =>
+        prev.map((d) =>
+          d.id === docId
+            ? {
+                ...savedRow,
+                ...(newerContent !== null ? { content: newerContent } : {}),
+                ...(newerTitle !== null ? { title: newerTitle } : {}),
+              }
+            : d
+        )
+      );
       setConflictDoc((prev) => (prev?.id === docId ? null : prev));
-      setSaveState("saved");
+      if (newerContent === null && newerTitle === null) {
+        setSaveState("saved");
+      }
       return true;
     },
     [currentUserId]
@@ -480,6 +503,7 @@ export default function CircleDocsView({
         clearTimeout(titleSaveTimerRef.current);
         titleSaveTimerRef.current = null;
       }
+      void loadDocs();
     }
     setDocError(null);
     setSaveState("saved");

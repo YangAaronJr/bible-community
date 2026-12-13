@@ -213,3 +213,30 @@ export function resolveReaderCompletionStatus(params: {
   }
   return params.hasLifetimeRead;
 }
+
+const SINGLE_CHAPTER_DEDUPE_MS = 5 * 60 * 1000;
+
+/**
+ * Prevents inserting duplicate `plan_completions` rows when a user accidentally
+ * unchecks and re-checks the final chapter of an already-completed plan without
+ * restarting it.
+ */
+export function shouldRecordPlanCompletion(params: {
+  latestCompletionAt: string | null | undefined;
+  earliestOtherChapterAt: string | null | undefined;
+  nowMs?: number;
+}): boolean {
+  if (!params.latestCompletionAt) return true;
+  const latestMs = new Date(params.latestCompletionAt).getTime();
+  if (!Number.isFinite(latestMs)) return true;
+
+  if (params.earliestOtherChapterAt) {
+    const earliestMs = new Date(params.earliestOtherChapterAt).getTime();
+    if (Number.isFinite(earliestMs)) {
+      return earliestMs > latestMs;
+    }
+  }
+
+  const nowMs = params.nowMs ?? Date.now();
+  return nowMs - latestMs >= SINGLE_CHAPTER_DEDUPE_MS;
+}

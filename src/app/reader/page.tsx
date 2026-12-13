@@ -53,6 +53,7 @@ import {
   makePlanKey,
   planContainsChapter,
   resolveReaderCompletionStatus,
+  shouldRecordPlanCompletion,
 } from "@/lib/plans/plan-lifecycle";
 import { usePinchFontSize } from "@/lib/hooks/usePinchFontSize";
 import { createClient } from "@/lib/supabase/client";
@@ -826,10 +827,11 @@ function ReaderContent() {
 
         // Snapshot existing progress before upserting so already-complete plans don't insert duplicate completions
         const priorByKey = new Map<string, Set<string>>();
+        const earliestOtherByKey = new Map<string, string>();
         if (matchingPlans.length > 0) {
           const { data: priorRows } = await supabase
             .from("plan_chapter_progress")
-            .select("plan_key, book, chapter")
+            .select("plan_key, book, chapter, completed_at")
             .eq("user_id", userId)
             .in("plan_key", matchingPlanKeys);
           for (const row of priorRows || []) {
@@ -838,7 +840,14 @@ function ReaderContent() {
               set = new Set<string>();
               priorByKey.set(row.plan_key, set);
             }
-            set.add(chapterKey(row.book, row.chapter));
+            const rk = chapterKey(row.book, row.chapter);
+            set.add(rk);
+            if (rk !== currentKey && row.completed_at) {
+              const prevEarliest = earliestOtherByKey.get(row.plan_key);
+              if (!prevEarliest || row.completed_at < prevEarliest) {
+                earliestOtherByKey.set(row.plan_key, row.completed_at);
+              }
+            }
           }
         }
 
@@ -871,25 +880,54 @@ function ReaderContent() {
 
         // Record plan_completions only for matching active plans transitioning from incomplete -> 100%
         if (matchingPlans.length > 0) {
-          const completedInserts = matchingPlans
-            .filter((plan) => {
-              const priorKeys = priorByKey.get(plan.planKey) ?? new Set<string>();
-              const wasComplete = computePlanProgress(plan.sequence, priorKeys).isComplete;
-              if (wasComplete) return false;
-              const nextKeys = new Set(priorKeys);
-              nextKeys.add(currentKey);
-              return computePlanProgress(plan.sequence, nextKeys).isComplete;
-            })
-            .map((plan) => ({
-              user_id: userId,
-              plan_key: plan.planKey,
-              plan_title: plan.title,
-              total_chapters: plan.sequence.length,
-              completed_at: nowIso,
-            }));
+          const transitioningPlans = matchingPlans.filter((plan) => {
+            const priorKeys = priorByKey.get(plan.planKey) ?? new Set<string>();
+            const wasComplete = computePlanProgress(
+              plan.sequence,
+              priorKeys
+            ).isComplete;
+            if (wasComplete) return false;
+            const nextKeys = new Set(priorKeys);
+            nextKeys.add(currentKey);
+            return computePlanProgress(plan.sequence, nextKeys).isComplete;
+          });
 
-          if (completedInserts.length > 0) {
-            await supabase.from("plan_completions").insert(completedInserts);
+          if (transitioningPlans.length > 0) {
+            const { data: latestComps } = await supabase
+              .from("plan_completions")
+              .select("plan_key, completed_at")
+              .eq("user_id", userId)
+              .in(
+                "plan_key",
+                transitioningPlans.map((p) => p.planKey)
+              )
+              .order("completed_at", { ascending: false });
+
+            const latestCompByKey = new Map<string, string>();
+            for (const row of latestComps || []) {
+              if (!latestCompByKey.has(row.plan_key)) {
+                latestCompByKey.set(row.plan_key, row.completed_at);
+              }
+            }
+
+            const completedInserts = transitioningPlans
+              .filter((plan) =>
+                shouldRecordPlanCompletion({
+                  latestCompletionAt: latestCompByKey.get(plan.planKey),
+                  earliestOtherChapterAt: earliestOtherByKey.get(plan.planKey),
+                })
+              )
+              .map((plan) => ({
+                user_id: userId,
+                plan_key: plan.planKey,
+                plan_title: plan.title,
+                total_chapters: plan.sequence.length,
+                completed_at: nowIso,
+              }));
+
+            if (completedInserts.length > 0) {
+              await supabase.from("plan_completions").insert(completedInserts);
+            }
           }
         }
 
