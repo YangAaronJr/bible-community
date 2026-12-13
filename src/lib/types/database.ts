@@ -813,9 +813,8 @@ export type Database = {
       leave_circle: {
         Args: { target_circle_id: string; successor_user_id?: string | null };
         Returns: {
-          action: "left" | "transferred_and_left" | "deleted_circle";
-          circle_id: string;
-          successor_user_id: string | null;
+          circle_deleted: boolean;
+          transferred_to: string | null;
         };
       };
       get_my_friend_code: {
