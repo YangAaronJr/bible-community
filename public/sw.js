@@ -102,8 +102,9 @@ self.addEventListener("notificationclick", (event) => {
             } catch {
               // Fall through to openWindow if focus fails
             }
+          } else {
+            return undefined;
           }
-          return undefined;
         }
 
         if (self.clients.openWindow) {
