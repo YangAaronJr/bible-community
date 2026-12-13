@@ -589,9 +589,11 @@ function ReaderContent() {
     nextChapter: number,
     targetVerse?: number
   ) {
+    if (nextBook !== book || nextChapter !== chapter) {
+      setChapterInActivePlan(false);
+    }
     setBook(nextBook);
     setChapter(nextChapter);
-    setChapterInActivePlan(false);
     setSelectedVerseNumbers([]);
     setReflectTarget(null);
     if (targetVerse && targetVerse >= 1) {
