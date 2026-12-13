@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildKeepFinishedChapterRows,
   buildSeededChapterRows,
   computePlanProgress,
+  countOverlappingFinishedChapters,
   groupPlanProgressByKey,
   makePlanKey,
   planContainsChapter,
@@ -127,5 +129,61 @@ describe("plan-lifecycle helpers", () => {
         completedActivePlanKeys: new Set(),
       })
     ).toBe(true);
+  });
+
+  it("counts overlapping finished chapters across lifetime and existing plan progress", () => {
+    // No overlap -> shouldPrompt is false
+    expect(
+      countOverlappingFinishedChapters(
+        JOHN_3,
+        new Set([chapterKey("Romans", 1)]),
+        new Set()
+      )
+    ).toEqual({
+      overlapCount: 0,
+      totalChapters: 3,
+      shouldPrompt: false,
+    });
+
+    // Union of lifetime + existing plan progress, deduplicated across duplicate sequence entries
+    expect(
+      countOverlappingFinishedChapters(
+        [...JOHN_3, { book: "John", chapter: 1 }],
+        new Set([chapterKey("John", 1), chapterKey("Romans", 8)]),
+        new Set([chapterKey("John", 1), chapterKey("John", 2)])
+      )
+    ).toEqual({
+      overlapCount: 2,
+      totalChapters: 3,
+      shouldPrompt: true,
+    });
+  });
+
+  it("builds deduplicated keep-finished rows from lifetime and existing plan progress", () => {
+    const rows = buildKeepFinishedChapterRows(
+      "user-1",
+      "preset:gospels-psalms",
+      [...JOHN_3, { book: "John", chapter: 2 }],
+      new Set([chapterKey("John", 1), chapterKey("Romans", 8)]),
+      new Set([chapterKey("John", 1), chapterKey("John", 2)]),
+      "2026-12-12T18:00:00.000Z"
+    );
+
+    expect(rows).toEqual([
+      {
+        user_id: "user-1",
+        plan_key: "preset:gospels-psalms",
+        book: "John",
+        chapter: 1,
+        completed_at: "2026-12-12T18:00:00.000Z",
+      },
+      {
+        user_id: "user-1",
+        plan_key: "preset:gospels-psalms",
+        book: "John",
+        chapter: 2,
+        completed_at: "2026-12-12T18:00:00.000Z",
+      },
+    ]);
   });
 });
