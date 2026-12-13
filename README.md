@@ -87,7 +87,7 @@ flowchart TB
   Proxy["Next.js Proxy\n(src/proxy.ts -> session refresh)"]
   Api["Next.js Route Handlers\n(/api/notifications/push, /api/rings/notify, /auth/callback)"]
   SupaAuth["Supabase Auth"]
-  SupaDB["Supabase Postgres + RLS\n(Migrations 001–022 + Triggers + RPCs)"]
+  SupaDB["Supabase Postgres + RLS\n(Migrations 001–023 + Triggers + RPCs)"]
   SupaRT["Supabase Realtime\n(Postgres Changes)"]
   SupaStore["Supabase Storage\n(avatars, circle-avatars, notebook-uploads)"]
   BibleAPI["External Scripture APIs\n(HelloAO -> bible-api.com fallback)"]
@@ -143,7 +143,7 @@ bible-community/
 │       ├── types/             # Generated/typed DB & Circle interfaces
 │       └── ui/                # Theme, nav-mode & relative-time helpers
 └── supabase/
-    └── migrations/            # Ordered SQL migrations (001 through 022)
+    └── migrations/            # Ordered SQL migrations (001 through 023)
 ```
 
 ---
@@ -153,7 +153,7 @@ bible-community/
 ### Prerequisites
 
 - **Node.js 20+** and `npm`
-- A [Supabase](https://supabase.com) project with all SQL migrations in [`supabase/migrations/`](./supabase/migrations) applied in order (`001` through `022`)
+- A [Supabase](https://supabase.com) project with all SQL migrations in [`supabase/migrations/`](./supabase/migrations) applied in order (`001` through `023`)
 
 ### Local Setup
 
@@ -233,7 +233,7 @@ We use a **`staging` → `main`** Pull Request workflow (see [`CONTRIBUTING.md`]
 
 ## What's Next
 
-See [`CHANGELOG.md`](./CHANGELOG.md) for released changes, and [GitHub Issues](https://github.com/YangAaronJr/bible-community/issues) for active roadmap items:
+See [`CHANGELOG.md`](./CHANGELOG.md) for released changes (all future releases follow [Semantic Versioning](https://semver.org/)), and [GitHub Issues](https://github.com/YangAaronJr/bible-community/issues) for active roadmap items:
 
 - **Reader Enhancements:** Audio Bible Player (`#29`), Bible Keyword Search (`#113`), Additional Bible Versions (`#129`), Offline Scripture Caching (`#103`)
 - **Fellowship & Planning:** Full In-App Calendar View (`#156`), Improved Notebook OCR (`#87`)

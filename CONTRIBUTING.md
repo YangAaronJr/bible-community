@@ -40,7 +40,7 @@ Before proposing a feature or UI change, keep Selah's design ethos in mind:
 ## Local Setup & Verification
 
 1. Follow the setup instructions in [`README.md`](./README.md#getting-started).
-2. If your change adds a database migration, place it in [`supabase/migrations/`](./supabase/migrations) with the next sequential prefix (`023_...sql`), enable Row-Level Security (RLS) on any new tables, and update [`src/lib/types/database.ts`](./src/lib/types/database.ts) if needed.
+2. If your change adds a database migration, place it in [`supabase/migrations/`](./supabase/migrations) with the next sequential prefix (`024_...sql`), enable Row-Level Security (RLS) on any new tables, and update [`src/lib/types/database.ts`](./src/lib/types/database.ts) if needed.
 3. Run all verification checks before opening or updating a PR:
 
 ```bash
@@ -51,6 +51,21 @@ npm run build
 ```
 
 4. For UI changes, verify both **Light & Dark mode** and a mobile viewport (`390×844`) including safe-area spacing.
+
+---
+
+## Versioning & Releases
+
+All future releases follow [Semantic Versioning 2.0.0](https://semver.org/) (`MAJOR.MINOR.PATCH`):
+
+- **MAJOR (`X.0.0`):** Breaking changes to schema, APIs, or core user workflows.
+- **MINOR (`1.X.0`):** Backwards-compatible new features or enhancements.
+- **PATCH (`1.2.X`):** Backwards-compatible bug fixes, security patches, and polish.
+
+When cutting a release:
+1. Promote verified changes from `staging` → `main` via a Release Pull Request.
+2. Update `package.json`'s `"version"` and move `[Unreleased]` entries in [`CHANGELOG.md`](./CHANGELOG.md) under the new `## [X.Y.Z] — YYYY-MM-DD` heading.
+3. Tag the release commit on `main` as `vX.Y.Z` and publish the matching GitHub Release.
 
 ---
 

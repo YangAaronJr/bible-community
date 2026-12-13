@@ -3,24 +3,32 @@
 All notable changes to **Bible Community (Selah)** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+and all releases adhere to [Semantic Versioning](https://semver.org/).
 
 ---
 
 ## [Unreleased]
 
+---
+
+## [1.2.0] — 2026-12-12
+
+### Added
+- **Unified Plan-Switching Confirmation (`SwitchPlanModal`):** Prompt users across all `/plans` and Circle Settings plan-switch/creation flows when finished chapters overlap with the target plan, letting them choose **Keep finished chapters** or **Start fresh (0%)** while preserving lifetime history (`#181`, `#182`).
+
+### Changed
+- **Plan-Specific Journey & Reader Completion:** Updated `/journey` waystone node coloring (Movements, Books, Chapters) and chapter modal toggle (**"Mark Read in Plan"** / **"Read in Plan"**) to reflect the current personal plan; hid the `/reader` floating completion pill for chapters outside active plans and unified its copy to **"Mark Read in Plan"** / **"Read in Plan"** (`#185`, `#186`, `#187`).
+- Rewrote `README.md` using a structured 15-section format, added `CONTRIBUTING.md` and `CHANGELOG.md`, and removed redundant legacy docs (`CODEBASE_SUMMARY.md`, `PROJECT_CHARTER.md`) (`#178`, `#179`, `#180`).
+
 ### Security
-- **RLS & RPC Hardening (`021_security_rls_hardening.sql`):** Restricted `circle_members` INSERT to circle creators on creation (all other joins via `join_circle_by_code` with `FOR UPDATE` row lock) and UPDATE to active admins; guarded `circles.created_by` with a `BEFORE UPDATE` trigger; required admin privileges in `leave_circle` when assigning a successor; required `status = 'pending'` on `friendships` INSERT; enforced circle membership on `verse_notes.target_circle_ids` and scope immutability on `messages` and `prayer_requests` (`#174`).
+- **RLS & RPC Hardening (`021`, `023`):** Restricted `circle_members` INSERT to circle creators on creation (all other joins via `join_circle_by_code` with `FOR UPDATE` row lock) and UPDATE to active admins; guarded `circles.created_by` with a `BEFORE UPDATE` trigger; required admin privileges in `leave_circle` when assigning a successor; required `status = 'pending'` on `friendships` INSERT; enforced circle membership on `verse_notes.target_circle_ids` and scope immutability on `messages` and `prayer_requests`; dropped missed legacy permissive policies (`023_drop_legacy_rls_policies.sql`) and aligned `leave_circle` TypeScript return types (`#174`, `#183`).
 - **Notification Privacy & Push Hygiene (`020`, `022`):** Restricted prayer update, thread reply, and prayer tap notification triggers to active circle members / accepted friends and same-circle `parent_id`; excluded self in `get_ring_push_subscriptions`; added `claim_push_subscription` RPC and 6 hot-path DB indexes (`#167`, `#174`).
 - **Sign-Out Push Cleanup:** Fixed runtime `TypeError` where `.catch()` was called on Supabase's `PostgrestFilterBuilder` (`PromiseLike`), ensuring `push_subscriptions` deletion and browser `PushSubscription.unsubscribe()` reliably execute on sign-out (`#167`, `#174`).
 
 ### Fixed
-- **Reading Plan Lifecycle & Sync:** Fixed Home `togglePhysicalBible` per-source toggling (preventing Circle progress erasure and mutations while resting), Reader multi-circle shared-plan resolution, duplicate `plan_completions` prevention, `loadChapterMetadata` race guard, Journey `plan_chapter_progress` sync, custom Circle plan `plan_resting` reset, Preset 0% reset when "Count previously read" is OFF, 6-day Sabbath cap, and empty `verses: []` fallback rejection (`#168`, `#175`).
-- **Circle Docs, Gatherings, Chat & Profiles:** Fixed Next Gathering query missing soonest upcoming event when >5 future gatherings exist, DST wall-clock drift in recurring gatherings, Circle Docs editor delete confirmation & autosave error recovery, `CircleWorkspace` Realtime reconnects on tab switch, Chat error strip wiping drafts, failed image infinite spinner, `VerseNotesDrawer` `friends_and_circles` toggle & dynamic `Through v.` quote, and expired prayers / Ring cooldown button on `MemberProfileView` (`#176`).
-- **Dark Mode, iOS Safe-Area & PWA:** Added missing dark-mode hover/contrast/error-banner rules, live OS `"system"` theme listener, `env(safe-area-inset-bottom)` padding for Circle Chat and Friend DMs, `sw.js` `navigate()` fallback, `middleware.ts` `try/catch`, `proxy.ts` exclusions for `sw.js`/`manifest`, Journey `&verse=` / `?tab=saved` deep links, and safe `localStorage` helpers (`#169`, `#174`, `#177`).
-
-### Changed
-- Rewrote `README.md` using a structured 15-section format, added `CONTRIBUTING.md` and `CHANGELOG.md`, and removed redundant legacy docs (`CODEBASE_SUMMARY.md`, `PROJECT_CHARTER.md`) (`#178`, `#179`, `#180`).
+- **Reading Plan Lifecycle & Sync:** Fixed Home `togglePhysicalBible` per-source toggling and Undo symmetry across overlapping Personal + Circle plans, Reader multi-circle shared-plan resolution, duplicate `plan_completions` prevention (including final-chapter toggle off/on), `loadChapterMetadata` race guard, Journey `plan_chapter_progress` sync, custom Circle plan `plan_resting` reset, 6-day Sabbath cap, and empty `verses: []` fallback rejection (`#168`, `#175`, `#184`).
+- **Circle Docs, Gatherings, Chat & Profiles:** Fixed Next Gathering query missing soonest upcoming event when >5 future gatherings exist, DST wall-clock drift in recurring gatherings, Circle Docs in-flight auto-save race, "Leave without saving" stale state, editor delete confirmation & autosave error recovery, `CircleWorkspace` Realtime reconnects on tab switch, Chat error strip wiping drafts, failed image infinite spinner, `VerseNotesDrawer` `friends_and_circles` toggle & dynamic `Through v.` quote, and expired prayers / Ring cooldown button on `MemberProfileView` (`#176`, `#184`).
+- **Dark Mode, iOS Safe-Area & PWA:** Added missing dark-mode hover/contrast/error-banner rules, live OS `"system"` theme listener, `env(safe-area-inset-bottom)` padding for Circle Chat and Friend DMs, `sw.js` `navigate()` and `focus()` → `openWindow()` fallbacks, `middleware.ts` `try/catch`, `proxy.ts` exclusions for `sw.js`/`manifest`, Journey `&verse=` / `?tab=saved` deep links, and safe `localStorage` helpers (`#169`, `#174`, `#177`, `#183`).
 
 ---
 
@@ -40,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Initial release of **Bible Community (Selah)**: distraction-free Scripture Reader (BSB, WEB, KJV, ASV), preset & custom reading plans with Sabbath rest days, private Journey & milestones, invite-only Circles (max 12) with Realtime group chat, threaded replies, Prayer Board, collaborative TipTap Docs, handwritten notebook photo OCR (`tesseract.js`), 1-on-1 Friend DMs, Gentle Rings with Web Push notifications, Onboarding wizard, and Light/Dark warm paper themes.
 
-[Unreleased]: https://github.com/YangAaronJr/bible-community/compare/v1.1.0...staging
+[Unreleased]: https://github.com/YangAaronJr/bible-community/compare/v1.2.0...staging
+[1.2.0]: https://github.com/YangAaronJr/bible-community/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/YangAaronJr/bible-community/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/YangAaronJr/bible-community/releases/tag/v1.0.0
