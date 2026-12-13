@@ -22,14 +22,24 @@ import {
 import { getInitials } from "@/components/ui/Navbar";
 import QuietPageHeader from "@/components/ui/QuietPageHeader";
 import NewPlanFlow, { type NewPlanResult } from "@/components/plans/NewPlanFlow";
+import SwitchPlanModal from "@/components/plans/SwitchPlanModal";
 import {
+  chapterKey,
   encodeSharedCustomPlan,
   getSharedPlanTitle,
   isPresetPlanId,
   parseSharedPlan,
+  resolveTrackSequence,
   WEEKDAYS,
+  type ChapterRef,
   type CustomScheduleSlot,
+  type ParsedSharedPlan,
 } from "@/lib/plans/reading-plans";
+import {
+  buildKeepFinishedChapterRows,
+  countOverlappingFinishedChapters,
+  makePlanKey,
+} from "@/lib/plans/plan-lifecycle";
 import { generateInviteCode } from "@/lib/circle/invite-code";
 import {
   getEligibleSuccessors,
@@ -87,6 +97,15 @@ export default function CircleSettingsView({
     nextPlanTitle: string;
   } | null>(null);
   const [syncingMyPlan, setSyncingMyPlan] = useState(false);
+  const [pendingSyncSwitch, setPendingSyncSwitch] = useState<{
+    parsed: ParsedSharedPlan;
+    title: string;
+    sequence: ChapterRef[];
+    lifetimeKeys: Set<string>;
+    existingPlanKeys: Set<string>;
+    overlapCount: number;
+    totalChapters: number;
+  } | null>(null);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [leavingCircle, setLeavingCircle] = useState(false);
   const [selectedSuccessorId, setSelectedSuccessorId] = useState("");
@@ -453,23 +472,32 @@ export default function CircleSettingsView({
     });
   }
 
-  async function handleSyncMyPlan() {
-    if (!userId || !sharedPlanId) return;
-    const parsed = parseSharedPlan(sharedPlanId);
-    if (!parsed) return;
+  async function executeSyncMyPlan(
+    payload: {
+      parsed: ParsedSharedPlan;
+      title: string;
+      sequence: ChapterRef[];
+      lifetimeKeys: Set<string>;
+      existingPlanKeys: Set<string>;
+    },
+    mode: "keep" | "fresh"
+  ) {
+    if (!userId) return;
     setSyncingMyPlan(true);
     setFeedback(null);
 
     try {
       const supabase = createClient();
-      if (parsed.kind === "preset") {
+      if (payload.parsed.kind === "preset") {
+        const presetId = payload.parsed.preset.id;
         if (typeof window !== "undefined") {
-          localStorage.setItem("selected_reading_plan", parsed.preset.id);
+          localStorage.setItem("selected_reading_plan", presetId);
         }
+        const targetPlanKey = makePlanKey("preset", presetId);
         const [{ error: profileErr }, { error: schedErr }] = await Promise.all([
           supabase
             .from("profiles")
-            .update({ active_plan_id: parsed.preset.id })
+            .update({ active_plan_id: presetId, plan_resting: false })
             .eq("id", userId),
           supabase
             .from("custom_schedules")
@@ -478,6 +506,29 @@ export default function CircleSettingsView({
         ]);
         if (profileErr) throw profileErr;
         if (schedErr) throw schedErr;
+
+        if (mode === "fresh") {
+          const { error: delErr } = await supabase
+            .from("plan_chapter_progress")
+            .delete()
+            .eq("user_id", userId)
+            .eq("plan_key", targetPlanKey);
+          if (delErr) throw delErr;
+        } else {
+          const rows = buildKeepFinishedChapterRows(
+            userId,
+            targetPlanKey,
+            payload.sequence,
+            payload.lifetimeKeys,
+            payload.existingPlanKeys
+          );
+          if (rows.length > 0) {
+            const { error: upsertErr } = await supabase
+              .from("plan_chapter_progress")
+              .upsert(rows, { onConflict: "user_id,plan_key,book,chapter" });
+            if (upsertErr) throw upsertErr;
+          }
+        }
       } else {
         const { error: deactivateErr } = await supabase
           .from("custom_schedules")
@@ -488,25 +539,50 @@ export default function CircleSettingsView({
         const items: CustomScheduleSlot[] = [
           {
             timeOfDay: "Morning",
-            track: parsed.custom.books.join(", "),
-            chaptersPerDay: parsed.custom.chaptersPerDay,
+            track: payload.parsed.custom.books.join(", "),
+            chaptersPerDay: payload.parsed.custom.chaptersPerDay,
           },
         ];
-        const { error } = await supabase.from("custom_schedules").insert({
-          user_id: userId,
-          title: parsed.custom.title,
-          rest_days: parsed.custom.restDays,
-          schedule_items: items as unknown as Json,
-          is_active: true,
-        });
-        if (error) throw error;
+        const { data: inserted, error } = await supabase
+          .from("custom_schedules")
+          .insert({
+            user_id: userId,
+            title: payload.parsed.custom.title,
+            rest_days: payload.parsed.custom.restDays,
+            schedule_items: items as unknown as Json,
+            is_active: true,
+          })
+          .select("id")
+          .single();
+        if (error || !inserted) throw error ?? new Error("Could not save plan.");
+
+        const { error: profileErr } = await supabase
+          .from("profiles")
+          .update({ plan_resting: false })
+          .eq("id", userId);
+        if (profileErr) throw profileErr;
+
+        if (mode === "keep") {
+          const rows = buildKeepFinishedChapterRows(
+            userId,
+            makePlanKey("custom", inserted.id),
+            payload.sequence,
+            payload.lifetimeKeys,
+            payload.existingPlanKeys
+          );
+          if (rows.length > 0) {
+            const { error: upsertErr } = await supabase
+              .from("plan_chapter_progress")
+              .upsert(rows, { onConflict: "user_id,plan_key,book,chapter" });
+            if (upsertErr) throw upsertErr;
+          }
+        }
       }
 
       setMyPlanSynced(true);
-      const title = getSharedPlanTitle(sharedPlanId) || sharedPlanId;
       setFeedback({
         type: "success",
-        text: `Synced your reading plan to ${title}.`,
+        text: `Synced your reading plan to ${payload.title}.`,
       });
     } catch (err: unknown) {
       setFeedback({
@@ -515,6 +591,79 @@ export default function CircleSettingsView({
           err instanceof Error ? err.message : "Could not sync reading plan.",
       });
     } finally {
+      setPendingSyncSwitch(null);
+      setSyncingMyPlan(false);
+    }
+  }
+
+  async function handleSyncMyPlan() {
+    if (!userId || !sharedPlanId) return;
+    const parsed = parseSharedPlan(sharedPlanId);
+    if (!parsed) return;
+    setSyncingMyPlan(true);
+    setFeedback(null);
+
+    try {
+      const supabase = createClient();
+      const title =
+        parsed.kind === "preset" ? parsed.preset.title : parsed.custom.title;
+      const sequence =
+        parsed.kind === "preset"
+          ? parsed.preset.sequence
+          : resolveTrackSequence(parsed.custom.books.join(", "));
+      const lookupPlanKey =
+        parsed.kind === "preset"
+          ? makePlanKey("preset", parsed.preset.id)
+          : makePlanKey("circle", circleId);
+
+      const [{ data: lifetimeRows }, { data: planRows }] = await Promise.all([
+        supabase
+          .from("reading_progress")
+          .select("book, chapter")
+          .eq("user_id", userId),
+        supabase
+          .from("plan_chapter_progress")
+          .select("book, chapter")
+          .eq("user_id", userId)
+          .eq("plan_key", lookupPlanKey),
+      ]);
+
+      const lifetimeKeys = new Set<string>(
+        (lifetimeRows || []).map((r) => chapterKey(r.book, r.chapter))
+      );
+      const existingPlanKeys = new Set<string>(
+        (planRows || []).map((r) => chapterKey(r.book, r.chapter))
+      );
+      const overlap = countOverlappingFinishedChapters(
+        sequence,
+        lifetimeKeys,
+        existingPlanKeys
+      );
+
+      if (overlap.shouldPrompt) {
+        setPendingSyncSwitch({
+          parsed,
+          title,
+          sequence,
+          lifetimeKeys,
+          existingPlanKeys,
+          overlapCount: overlap.overlapCount,
+          totalChapters: overlap.totalChapters,
+        });
+        setSyncingMyPlan(false);
+        return;
+      }
+
+      await executeSyncMyPlan(
+        { parsed, title, sequence, lifetimeKeys, existingPlanKeys },
+        "fresh"
+      );
+    } catch (err: unknown) {
+      setFeedback({
+        type: "error",
+        text:
+          err instanceof Error ? err.message : "Could not sync reading plan.",
+      });
       setSyncingMyPlan(false);
     }
   }
@@ -1304,6 +1453,27 @@ export default function CircleSettingsView({
           </section>
         );
       })()}
+
+      <SwitchPlanModal
+        open={Boolean(pendingSyncSwitch)}
+        planTitle={pendingSyncSwitch?.title ?? ""}
+        overlapCount={pendingSyncSwitch?.overlapCount ?? 0}
+        totalChapters={pendingSyncSwitch?.totalChapters ?? 0}
+        saving={syncingMyPlan}
+        onKeepFinished={() => {
+          if (pendingSyncSwitch) {
+            return executeSyncMyPlan(pendingSyncSwitch, "keep");
+          }
+        }}
+        onStartFresh={() => {
+          if (pendingSyncSwitch) {
+            return executeSyncMyPlan(pendingSyncSwitch, "fresh");
+          }
+        }}
+        onCancel={() => {
+          if (!syncingMyPlan) setPendingSyncSwitch(null);
+        }}
+      />
     </div>
   );
 }
