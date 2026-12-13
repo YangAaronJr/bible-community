@@ -81,6 +81,81 @@ export function buildSeededChapterRows(
   return rows;
 }
 
+export interface PlanSwitchOverlapSummary {
+  overlapCount: number;
+  totalChapters: number;
+  shouldPrompt: boolean;
+}
+
+/**
+ * Computes how many unique chapters in `sequence` are already finished in either
+ * lifetime `reading_progress` or the target plan's existing `plan_chapter_progress`.
+ */
+export function countOverlappingFinishedChapters(
+  sequence: ReadonlyArray<ChapterRef>,
+  lifetimeCompletedKeys: { has(key: string): boolean },
+  existingPlanCompletedKeys?: { has(key: string): boolean }
+): PlanSwitchOverlapSummary {
+  const seen = new Set<string>();
+  let totalChapters = 0;
+  let overlapCount = 0;
+
+  for (const ch of sequence) {
+    const k = chapterKey(ch.book, ch.chapter);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    totalChapters++;
+    if (
+      lifetimeCompletedKeys.has(k) ||
+      Boolean(existingPlanCompletedKeys?.has(k))
+    ) {
+      overlapCount++;
+    }
+  }
+
+  return {
+    overlapCount,
+    totalChapters,
+    shouldPrompt: overlapCount > 0,
+  };
+}
+
+/**
+ * Builds deduplicated `plan_chapter_progress` rows to upsert when the user chooses
+ * "Keep finished chapters" while switching to or starting a plan.
+ */
+export function buildKeepFinishedChapterRows(
+  userId: string,
+  planKey: string,
+  sequence: ReadonlyArray<ChapterRef>,
+  lifetimeCompletedKeys: { has(key: string): boolean },
+  existingPlanCompletedKeys?: { has(key: string): boolean },
+  nowIso: string = new Date().toISOString()
+): SeededPlanChapterRow[] {
+  const seen = new Set<string>();
+  const rows: SeededPlanChapterRow[] = [];
+
+  for (const ch of sequence) {
+    const k = chapterKey(ch.book, ch.chapter);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    if (
+      lifetimeCompletedKeys.has(k) ||
+      Boolean(existingPlanCompletedKeys?.has(k))
+    ) {
+      rows.push({
+        user_id: userId,
+        plan_key: planKey,
+        book: ch.book,
+        chapter: ch.chapter,
+        completed_at: nowIso,
+      });
+    }
+  }
+
+  return rows;
+}
+
 /**
  * Groups raw `plan_chapter_progress` rows into a Map of `plan_key -> Set<chapterKey>`.
  */
