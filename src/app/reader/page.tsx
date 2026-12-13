@@ -208,6 +208,7 @@ function ReaderContent() {
     completed: boolean;
     physical: boolean;
   }>({ completed: false, physical: false });
+  const [chapterInActivePlan, setChapterInActivePlan] = useState(false);
   const [savingCompletion, setSavingCompletion] = useState(false);
 
   // Multi-verse selection (YouVersion-style), Reflect drawer & selector sheet
@@ -522,6 +523,7 @@ function ReaderContent() {
       completed: isCompleted,
       physical: Boolean(prog?.read_in_physical_bible),
     });
+    setChapterInActivePlan(matchingPlanKeys.length > 0);
 
     const nextHighlights: Record<number, HighlightColor> = {};
     for (const row of highlightRows || []) {
@@ -589,6 +591,7 @@ function ReaderContent() {
   ) {
     setBook(nextBook);
     setChapter(nextChapter);
+    setChapterInActivePlan(false);
     setSelectedVerseNumbers([]);
     setReflectTarget(null);
     if (targetVerse && targetVerse >= 1) {
@@ -1257,8 +1260,8 @@ function ReaderContent() {
           onOpenReflect={handleOpenReflectFromSelection}
           onClearSelection={() => setSelectedVerseNumbers([])}
         />
-      ) : (
-        /* Centered Floating Bottom Bar (Mark Chapter Read) */
+      ) : chapterInActivePlan ? (
+        /* Centered Floating Bottom Bar (Mark Read in Plan) */
         <div className="fixed bottom-20 inset-x-0 z-20 px-4 flex justify-center pointer-events-none">
           <div className="pointer-events-auto inline-flex items-center gap-2 bg-[#FAF9F6]/95 backdrop-blur-md border border-[#E6E1D6] rounded-full p-1.5 shadow-lg">
             <button
@@ -1274,13 +1277,13 @@ function ReaderContent() {
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>
                 {completionState.completed
-                  ? "Chapter Read"
-                  : "Mark Chapter Read"}
+                  ? "Read in Plan"
+                  : "Mark Read in Plan"}
               </span>
             </button>
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Custom Dark-Mode Selector Drawer for Book / Chapter / Version */}
       <ReaderSelectorSheet
