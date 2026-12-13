@@ -41,6 +41,13 @@ export async function POST(request: Request) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  if (recipientId === user.id) {
+    return Response.json(
+      { error: "Cannot send a ring notification to yourself" },
+      { status: 400 }
+    );
+  }
+
   const [{ data: senderProfile }, { data: subscriptions, error: rpcError }] =
     await Promise.all([
       supabase
@@ -76,9 +83,14 @@ export async function POST(request: Request) {
 
   const senderFirst =
     senderProfile?.display_name?.split(" ")[0] || "A Circle friend";
+  const rawMessage = body.message?.replace(/\s+/g, " ").trim() || "";
+  const safeMessage =
+    rawMessage.length > 140
+      ? `${rawMessage.slice(0, 139)}…`
+      : rawMessage || "Praying for your time in the Word today";
   const payload = JSON.stringify({
     title: `Gentle Ring from ${senderFirst}`,
-    body: body.message || "Praying for your time in the Word today",
+    body: safeMessage,
     url: circleId ? `/circles/${circleId}` : "/social",
     tag: `ring-${circleId || "friend"}-${user.id}`,
   });
@@ -120,12 +132,19 @@ export async function POST(request: Request) {
     }
   });
 
+  let pruned = 0;
   if (staleEndpoints.length > 0) {
     try {
-      await supabase.rpc("prune_stale_push_subscriptions", {
-        p_recipient_id: recipientId,
-        p_endpoints: staleEndpoints,
-      });
+      const { error: pruneError } = await supabase.rpc(
+        "prune_stale_push_subscriptions",
+        {
+          p_recipient_id: recipientId,
+          p_endpoints: staleEndpoints,
+        }
+      );
+      if (!pruneError) {
+        pruned = staleEndpoints.length;
+      }
     } catch {
       // Best-effort pruning; do not fail ring notification response
     }
@@ -134,7 +153,7 @@ export async function POST(request: Request) {
   return Response.json({
     sent,
     attempted: subs.length,
-    pruned: staleEndpoints.length,
+    pruned,
     configured: true,
   });
 }

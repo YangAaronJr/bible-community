@@ -16,7 +16,7 @@ export default async function FriendDmPage({
   }
 
   return (
-    <div className="h-dvh flex flex-col bg-[#FAF9F6] text-[#1F2937] pb-[4.5rem] overflow-hidden">
+    <div className="h-dvh flex flex-col bg-[#FAF9F6] text-[#1F2937] pb-[calc(4.5rem+env(safe-area-inset-bottom))] overflow-hidden">
       <Navbar
         variant="inner"
         initialUserId={session.userId}

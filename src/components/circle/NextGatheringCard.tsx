@@ -74,6 +74,7 @@ export default function NextGatheringCard({
   const [rsvps, setRsvps] = useState<CircleGatheringRsvp[]>([]);
   const [loading, setLoading] = useState(true);
   const [rsvpBusy, setRsvpBusy] = useState(false);
+  const [rsvpError, setRsvpError] = useState<string | null>(null);
 
   // Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -94,49 +95,87 @@ export default function NextGatheringCard({
     [members]
   );
 
-  const loadGathering = useCallback(async () => {
-    const supabase = createClient();
-    const { data: rows, error: fetchError } = await supabase
-      .from("circle_gatherings")
-      .select("*")
-      .eq("circle_id", circleId)
-      .order("starts_at", { ascending: false })
-      .limit(5);
+  const loadGathering = useCallback(
+    async (isCancelled?: () => boolean) => {
+      const supabase = createClient();
+      const nowMs = Date.now();
+      // Include a 12-hour lookback so in-progress gatherings (max 720m duration) are captured
+      const lookbackIso = new Date(nowMs - 12 * 60 * 60 * 1000).toISOString();
 
-    if (fetchError || !rows || rows.length === 0) {
-      setGathering(null);
-      setRsvps([]);
+      const { data: upcomingRows, error: upcomingError } = await supabase
+        .from("circle_gatherings")
+        .select("*")
+        .eq("circle_id", circleId)
+        .gte("starts_at", lookbackIso)
+        .order("starts_at", { ascending: true })
+        .limit(10);
+
+      if (isCancelled?.()) return;
+
+      let chosen: CircleGathering | null = null;
+      if (!upcomingError && upcomingRows && upcomingRows.length > 0) {
+        const activeUpcoming = (upcomingRows as CircleGathering[]).filter(
+          (g) => !isGatheringPast(g.starts_at, g.duration_minutes, nowMs)
+        );
+        chosen = activeUpcoming[0] ?? null;
+      }
+
+      if (!chosen) {
+        const { data: pastRows, error: pastError } = await supabase
+          .from("circle_gatherings")
+          .select("*")
+          .eq("circle_id", circleId)
+          .order("starts_at", { ascending: false })
+          .limit(1);
+
+        if (isCancelled?.()) return;
+        if (!pastError && pastRows && pastRows.length > 0) {
+          chosen = pastRows[0] as CircleGathering;
+        }
+      }
+
+      if (!chosen) {
+        setGathering(null);
+        setRsvps([]);
+        setLoading(false);
+        return;
+      }
+
+      setGathering(chosen);
+
+      const { data: rsvpRows } = await supabase
+        .from("circle_gathering_rsvps")
+        .select("*")
+        .eq("gathering_id", chosen.id);
+
+      if (isCancelled?.()) return;
+      setRsvps((rsvpRows as CircleGatheringRsvp[] | null) ?? []);
       setLoading(false);
-      return;
-    }
-
-    // Prefer the soonest upcoming gathering; otherwise show the most recent past one
-    const nowMs = Date.now();
-    const typedRows = rows as CircleGathering[];
-    const upcoming = typedRows
-      .filter((g) => !isGatheringPast(g.starts_at, g.duration_minutes, nowMs))
-      .sort(
-        (a, b) =>
-          new Date(a.starts_at).getTime() - new Date(b.starts_at).getTime()
-      );
-    const chosen = upcoming[0] ?? typedRows[0];
-    setGathering(chosen);
-
-    const { data: rsvpRows } = await supabase
-      .from("circle_gathering_rsvps")
-      .select("*")
-      .eq("gathering_id", chosen.id);
-
-    setRsvps((rsvpRows as CircleGatheringRsvp[] | null) ?? []);
-    setLoading(false);
-  }, [circleId]);
+    },
+    [circleId]
+  );
 
   useEffect(() => {
+    let cancelled = false;
     const timer = setTimeout(() => {
-      void loadGathering();
+      void loadGathering(() => cancelled);
     }, 0);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [loadGathering]);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !saving && !deleting) {
+        setModalOpen(false);
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [modalOpen, saving, deleting]);
 
   const myRsvp = useMemo(
     () => rsvps.find((r) => r.user_id === currentUserId)?.status ?? null,
@@ -288,6 +327,7 @@ export default function NextGatheringCard({
   const handleRsvp = async (status: GatheringRsvpStatus) => {
     if (!gathering || rsvpBusy) return;
     setRsvpBusy(true);
+    setRsvpError(null);
     const supabase = createClient();
 
     const prevRsvps = rsvps;
@@ -300,7 +340,10 @@ export default function NextGatheringCard({
         .delete()
         .eq("gathering_id", gathering.id)
         .eq("user_id", currentUserId);
-      if (delErr) setRsvps(prevRsvps);
+      if (delErr) {
+        setRsvps(prevRsvps);
+        setRsvpError("Couldn't update RSVP. Please try again.");
+      }
     } else {
       const optimistic: CircleGatheringRsvp = {
         gathering_id: gathering.id,
@@ -315,7 +358,10 @@ export default function NextGatheringCard({
       const { error: upsertErr } = await supabase
         .from("circle_gathering_rsvps")
         .upsert(optimistic, { onConflict: "gathering_id,user_id" });
-      if (upsertErr) setRsvps(prevRsvps);
+      if (upsertErr) {
+        setRsvps(prevRsvps);
+        setRsvpError("Couldn't save RSVP. Please try again.");
+      }
     }
 
     setRsvpBusy(false);
@@ -503,6 +549,11 @@ export default function NextGatheringCard({
                     )}
                   </div>
                 )}
+                {rsvpError && (
+                  <p className="text-[11px] text-[#9B3A3A]" role="alert">
+                    {rsvpError}
+                  </p>
+                )}
               </div>
             )}
 
@@ -553,8 +604,9 @@ export default function NextGatheringCard({
               </h2>
               <button
                 type="button"
+                disabled={saving || deleting}
                 onClick={() => setModalOpen(false)}
-                className="p-1.5 rounded-lg text-[#6B7280] hover:bg-[#F4F1EA] hover:text-[#1F2937] cursor-pointer"
+                className="p-1.5 rounded-lg text-[#6B7280] hover:bg-[#F4F1EA] hover:text-[#1F2937] disabled:opacity-50 cursor-pointer"
                 aria-label="Close"
               >
                 <X className="w-4 h-4" />

@@ -10,6 +10,7 @@ import {
   isValidTranslation,
   type BibleChapterResponse,
 } from "@/lib/bible/bible-api";
+import { safeGetStorageItem } from "@/lib/storage/safe-storage";
 import {
   filterAndSortNotes,
   formatNoteDate,
@@ -68,10 +69,7 @@ export default function JourneyNotesView({ notes }: JourneyNotesViewProps) {
     const key = `${note.book}:${note.chapter}`;
     if (chapterCache[key] || loadingChapters.has(key)) return;
 
-    const saved =
-      typeof window !== "undefined"
-        ? localStorage.getItem(TRANSLATION_STORAGE_KEY)
-        : null;
+    const saved = safeGetStorageItem(TRANSLATION_STORAGE_KEY);
     const translation = isValidTranslation(saved) ? saved : DEFAULT_TRANSLATION;
 
     setLoadingChapters((prev) => new Set(prev).add(key));
@@ -214,7 +212,7 @@ export default function JourneyNotesView({ notes }: JourneyNotesViewProps) {
             const dateLabel = formatNoteDate(note.created_at);
             const readerHref = `/reader?book=${encodeURIComponent(
               note.book
-            )}&chapter=${note.chapter}`;
+            )}&chapter=${note.chapter}&verse=${note.verse_start}`;
             const attachedVerses = chapterData
               ? chapterData.verses.filter(
                   (v) =>

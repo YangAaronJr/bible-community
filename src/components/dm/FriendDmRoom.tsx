@@ -148,7 +148,7 @@ export default function FriendDmRoom({
 
   if (loading) {
     return (
-      <div className="space-y-4">
+      <div className="px-5 py-4 space-y-4">
         <QuietPageHeader backHref="/social" backLabel="Back to Social" />
         <div className="p-8 bg-white border border-[#E6E1D6] rounded-2xl flex items-center justify-center text-xs text-[#6B7280]">
           <Loader2 className="w-4 h-4 animate-spin mr-2" />
@@ -160,7 +160,7 @@ export default function FriendDmRoom({
 
   if (!currentUserId || !peer || notFoundReason) {
     return (
-      <div className="space-y-4">
+      <div className="px-5 py-4 space-y-4">
         <QuietPageHeader backHref="/social" backLabel="Back to Social" />
         <div className="bg-white border border-[#E6E1D6] rounded-2xl p-8 text-center space-y-3">
           <p className="font-editorial text-lg text-[#1F2937]">

@@ -28,6 +28,7 @@ import {
   parseSharedPlan,
   resolveUnifiedPlanSequence,
 } from "@/lib/plans/reading-plans";
+import { computePlanProgress, makePlanKey } from "@/lib/plans/plan-lifecycle";
 import { createClient } from "@/lib/supabase/client";
 import type { CircleInfo, CircleMemberProfile } from "@/lib/types/circle";
 import { formatRelativeAgo } from "@/lib/ui/relative-time";
@@ -35,6 +36,7 @@ import { formatRelativeAgo } from "@/lib/ui/relative-time";
 interface ReadingSummary {
   planTitle: string;
   isSabbath: boolean;
+  isComplete: boolean;
   nextBook: string | null;
   nextChapter: number | null;
   nextLabel: string | null;
@@ -96,9 +98,10 @@ export default function CircleHomeView({
         .limit(1)
         .maybeSingle(),
       supabase
-        .from("reading_progress")
+        .from("plan_chapter_progress")
         .select("book, chapter")
-        .eq("user_id", currentUserId),
+        .eq("user_id", currentUserId)
+        .eq("plan_key", makePlanKey("circle", circle.id)),
       supabase
         .from("prayer_requests")
         .select("id, user_id, content, is_answered, expires_at, created_at")
@@ -148,11 +151,14 @@ export default function CircleHomeView({
         books: circlePlanRow.books || [],
       });
       const rest = isRestDay(circlePlanRow.rest_days || []);
-      const nextList = getNextUnreadChapters(
-        sequence,
-        completedKeys,
-        circlePlanRow.chapters_per_day || 1
-      );
+      const planProg = computePlanProgress(sequence, completedKeys);
+      const nextList = planProg.isComplete
+        ? []
+        : getNextUnreadChapters(
+            sequence,
+            completedKeys,
+            circlePlanRow.chapters_per_day || 1
+          );
       const first = nextList[0] ?? null;
       const last = nextList[nextList.length - 1] ?? null;
       const nextLabel =
@@ -164,6 +170,7 @@ export default function CircleHomeView({
       setReadingSummary({
         planTitle: circlePlanRow.title,
         isSabbath: rest,
+        isComplete: planProg.isComplete,
         nextBook: first?.book ?? null,
         nextChapter: first?.chapter ?? null,
         nextLabel,
@@ -184,7 +191,10 @@ export default function CircleHomeView({
           parsed.kind === "preset"
             ? parsed.preset.dailyTargetCount
             : parsed.custom.chaptersPerDay;
-        const nextList = getNextUnreadChapters(sequence, completedKeys, perDay);
+        const planProg = computePlanProgress(sequence, completedKeys);
+        const nextList = planProg.isComplete
+          ? []
+          : getNextUnreadChapters(sequence, completedKeys, perDay);
         const first = nextList[0] ?? null;
         const last = nextList[nextList.length - 1] ?? null;
         const nextLabel =
@@ -200,6 +210,7 @@ export default function CircleHomeView({
           planTitle:
             parsed.kind === "preset" ? parsed.preset.title : parsed.custom.title,
           isSabbath: rest,
+          isComplete: planProg.isComplete,
           nextBook: first?.book ?? null,
           nextChapter: first?.chapter ?? null,
           nextLabel,
@@ -388,7 +399,16 @@ export default function CircleHomeView({
         ) : readingSummary ? (
           <div className="flex items-center justify-between gap-3 pt-0.5">
             <div className="min-w-0">
-              {readingSummary.isSabbath ? (
+              {readingSummary.isComplete ? (
+                <>
+                  <p className="font-editorial text-xl font-medium text-[#1F2937] leading-snug">
+                    Plan Completed
+                  </p>
+                  <p className="text-xs text-[#6B7280] mt-0.5">
+                    You&apos;ve finished this circle&apos;s reading plan
+                  </p>
+                </>
+              ) : readingSummary.isSabbath ? (
                 <>
                   <p className="font-editorial text-xl font-medium text-[#1F2937] leading-snug">
                     Sabbath Rest Day
@@ -403,7 +423,14 @@ export default function CircleHomeView({
                 </p>
               )}
             </div>
-            {readingSummary.nextBook && readingSummary.nextChapter && (
+            {readingSummary.isComplete ? (
+              <Link
+                href="/plans"
+                className="text-xs font-semibold text-[#4A6B5D] hover:opacity-80 shrink-0"
+              >
+                View plans →
+              </Link>
+            ) : readingSummary.nextBook && readingSummary.nextChapter ? (
               <Link
                 href={`/reader?book=${encodeURIComponent(readingSummary.nextBook)}&chapter=${readingSummary.nextChapter}`}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] text-white text-xs font-medium shrink-0 transition-colors"
@@ -411,7 +438,7 @@ export default function CircleHomeView({
                 <span>Read</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
-            )}
+            ) : null}
           </div>
         ) : (
           <div className="flex items-center justify-between gap-3 pt-0.5">

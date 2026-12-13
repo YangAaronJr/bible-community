@@ -17,7 +17,7 @@ export default async function CircleHomePage({
   const { id } = await params;
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[#FAF9F6] text-[#1F2937] pb-[4.5rem]">
+    <div className="min-h-dvh flex flex-col bg-[#FAF9F6] text-[#1F2937] pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
       <Navbar
         variant="inner"
         initialUserId={session.userId}

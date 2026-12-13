@@ -246,4 +246,18 @@ describe("POST /api/rings/notify", () => {
     );
     expect(supabase.rpc).toHaveBeenCalledTimes(1);
   });
+
+  it("rejects sending a ring notification to yourself", async () => {
+    const supabase = makeSupabaseClient({
+      user: { id: "user-1" },
+    });
+    createClientMock.mockResolvedValueOnce(supabase);
+
+    const res = await POST(makeJsonRequest({ recipientId: "user-1" }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: "Cannot send a ring notification to yourself",
+    });
+    expect(supabase.rpc).not.toHaveBeenCalled();
+  });
 });

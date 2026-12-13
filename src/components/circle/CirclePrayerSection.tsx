@@ -406,7 +406,7 @@ export default function CirclePrayerSection({
   return (
     <div className="space-y-4">
       {error && (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700">
+        <div className="rounded-xl border border-red-200 dark:border-[#4A2C2C] bg-red-50 dark:bg-[#2D1F1F] px-3.5 py-2.5 text-xs text-red-700 dark:text-[#E08A8A]">
           {error}
         </div>
       )}

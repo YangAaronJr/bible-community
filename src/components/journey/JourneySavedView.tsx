@@ -17,6 +17,7 @@ import {
   isValidTranslation,
   type BibleChapterResponse,
 } from "@/lib/bible/bible-api";
+import { safeGetStorageItem } from "@/lib/storage/safe-storage";
 import {
   HIGHLIGHT_COLORS,
   getHighlightSpec,
@@ -121,10 +122,7 @@ export default function JourneySavedView({
     const chKey = `${book}:${chapter}`;
     if (chapterCache[chKey] || loadingChapters.has(chKey)) return;
 
-    const saved =
-      typeof window !== "undefined"
-        ? localStorage.getItem(TRANSLATION_STORAGE_KEY)
-        : null;
+    const saved = safeGetStorageItem(TRANSLATION_STORAGE_KEY);
     const translation = isValidTranslation(saved) ? saved : DEFAULT_TRANSLATION;
 
     setLoadingChapters((prev) => new Set(prev).add(chKey));

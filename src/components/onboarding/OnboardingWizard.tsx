@@ -240,7 +240,7 @@ export default function OnboardingWizard({
           </div>
 
           {error && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-[#2D1F1F] border border-red-200 dark:border-[#4A2C2C] text-xs text-red-700 dark:text-[#E08A8A]">
               {error}
             </div>
           )}

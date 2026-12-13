@@ -18,6 +18,7 @@ import { getInitials } from "@/components/ui/Navbar";
 import QuietPageHeader, {
   ThemeSettingsCluster,
 } from "@/components/ui/QuietPageHeader";
+import { isPrayerExpired } from "@/lib/circle/prayer-timeline";
 import { triggerRingPush } from "@/lib/notifications/push-client";
 import { createClient } from "@/lib/supabase/client";
 
@@ -170,7 +171,7 @@ export default function MemberProfileView({
         .eq("user_id", memberId),
       supabase
         .from("prayer_requests")
-        .select("id, circle_id, content, created_at")
+        .select("id, circle_id, content, created_at, expires_at")
         .eq("user_id", memberId)
         .eq("is_answered", false)
         .order("created_at", { ascending: false }),
@@ -233,8 +234,10 @@ export default function MemberProfileView({
       }))
     );
 
-    // Hydrate prayer responses
-    const prayerList = activePrayers || [];
+    // Hydrate prayer responses (excluding concluded/expired prayers)
+    const prayerList = (activePrayers || []).filter(
+      (p) => !isPrayerExpired(p.expires_at, false)
+    );
     if (prayerList.length > 0) {
       const prayerIds = prayerList.map((p) => p.id);
       const { data: respRows } = await supabase
@@ -464,16 +467,24 @@ export default function MemberProfileView({
 
     try {
       if (prayer.isPraying) {
-        await supabase
+        const { error: delErr } = await supabase
           .from("prayer_responses")
           .delete()
           .eq("prayer_id", prayer.id)
           .eq("user_id", currentUserId);
+        if (delErr) {
+          setFeedback({ type: "error", text: "Could not update prayer status." });
+          return;
+        }
       } else {
-        await supabase.from("prayer_responses").insert({
+        const { error: insErr } = await supabase.from("prayer_responses").insert({
           prayer_id: prayer.id,
           user_id: currentUserId,
         });
+        if (insErr) {
+          setFeedback({ type: "error", text: "Could not record prayer." });
+          return;
+        }
       }
       await loadMemberProfile();
     } finally {
@@ -695,7 +706,7 @@ export default function MemberProfileView({
 
             <button
               type="button"
-              disabled={ringLoading || !canRing}
+              disabled={ringLoading || !canRing || isRung}
               onClick={handleSendRing}
               title={
                 canRing

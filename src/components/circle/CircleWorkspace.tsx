@@ -290,6 +290,11 @@ export default function CircleWorkspace({
     return () => clearTimeout(timer);
   }, [ringHaloMap]);
 
+  const subViewRef = useRef<CircleSubView>(subView);
+  useEffect(() => {
+    subViewRef.current = subView;
+  }, [subView]);
+
   // Realtime updates for unread Group Chat dot, read states & Ring halos
   useEffect(() => {
     if (!activeCircle || !userId) return;
@@ -311,7 +316,7 @@ export default function CircleWorkspace({
             created_at: string;
           };
           if (msg.recipient_id !== null || msg.sender_id === userId) return;
-          if (subView === "chat") {
+          if (subViewRef.current === "chat") {
             void syncCircleReadState(userId, activeCircle.id, {
               markChat: true,
               latestIso: msg.created_at,
@@ -386,7 +391,7 @@ export default function CircleWorkspace({
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [activeCircle, userId, subView]);
+  }, [activeCircle, userId]);
 
   function openSubView(next: CircleSubView) {
     setSubView(next);
@@ -467,7 +472,7 @@ export default function CircleWorkspace({
     <div
       className={
         isChatView
-          ? "h-[calc(100dvh-4.5rem)] flex flex-col relative overflow-hidden"
+          ? "h-[calc(100dvh-4.5rem-env(safe-area-inset-bottom))] flex flex-col relative overflow-hidden"
           : "px-5 py-4 space-y-4 relative"
       }
     >

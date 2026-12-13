@@ -7,6 +7,7 @@ Refs #
 
 ## Verification
 - [ ] `npm run lint` passes with 0 errors
+- [ ] `npx tsc --noEmit` passes with 0 errors
 - [ ] `npm run test` passes
 - [ ] `npm run build` succeeds
 - [ ] Checked Light & Dark mode + mobile viewport (`390×844`) (if UI changed)

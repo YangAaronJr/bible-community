@@ -48,6 +48,7 @@ interface VerseNotesDrawerProps {
   initialVerseEnd?: number;
   maxVerse: number;
   verseText: string;
+  getVerseRangeText?: (start: number, end: number) => string;
   circles: CircleOption[];
   activeCircleId: string | null;
   currentUserId: string | null;
@@ -63,6 +64,7 @@ export default function VerseNotesDrawer({
   initialVerseEnd,
   maxVerse,
   verseText,
+  getVerseRangeText,
   circles,
   activeCircleId,
   currentUserId,
@@ -74,6 +76,9 @@ export default function VerseNotesDrawer({
   const [verseEnd, setVerseEnd] = useState<number>(
     initialVerseEnd ? Math.max(verse, Math.min(maxVerse, initialVerseEnd)) : verse
   );
+  const resolvedVerseText = getVerseRangeText
+    ? getVerseRangeText(verse, verseEnd) || verseText
+    : verseText;
   const [content, setContent] = useState("");
   const [shareWithFriends, setShareWithFriends] = useState(false);
   const [shareWithCircles, setShareWithCircles] = useState(false);
@@ -195,7 +200,7 @@ export default function VerseNotesDrawer({
           endVerse > verse
             ? `${book} ${chapter}:${verse}-${endVerse}`
             : `${book} ${chapter}:${verse}`;
-        const chatBody = `📖 Reflection on ${refLabel}:\n"${verseText}"\n\n${trimmed}`;
+        const chatBody = `📖 Reflection on ${refLabel}:\n"${resolvedVerseText}"\n\n${trimmed}`;
         await Promise.all(
           targetIds.map((cid) =>
             supabase.from("messages").insert({
@@ -286,7 +291,7 @@ export default function VerseNotesDrawer({
         {/* Selected Verse Quote */}
         <div className="px-5 py-3.5 bg-[#EBF1EE]/70 border-b border-[#E6E1D6]">
           <p className="text-sm font-editorial italic text-[#1F2937] leading-relaxed">
-            &ldquo;{verseText}&rdquo;
+            &ldquo;{resolvedVerseText}&rdquo;
           </p>
         </div>
 
@@ -502,7 +507,7 @@ export default function VerseNotesDrawer({
             </div>
 
             <div className="flex items-center justify-between gap-2 pt-0.5">
-              {destination === "circles" && selectedCircleIds.length > 0 ? (
+              {shareWithCircles && selectedCircleIds.length > 0 ? (
                 <label className="flex items-center gap-1.5 text-[11px] text-[#6B7280] cursor-pointer">
                   <input
                     type="checkbox"

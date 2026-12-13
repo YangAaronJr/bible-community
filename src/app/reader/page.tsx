@@ -37,8 +37,24 @@ import {
   getSelectionRange,
 } from "@/lib/bible/verse-actions";
 import type { HighlightColor } from "@/lib/types/database";
-import { BIBLE_BOOKS, isPresetPlanId } from "@/lib/plans/reading-plans";
-import { makePlanKey } from "@/lib/plans/plan-lifecycle";
+import {
+  BIBLE_BOOKS,
+  READING_PLAN_PRESETS,
+  chapterKey,
+  getScheduleSequence,
+  isPresetPlanId,
+  parseSharedPlan,
+  resolveUnifiedPlanSequence,
+  type ChapterRef,
+  type CustomScheduleSlot,
+} from "@/lib/plans/reading-plans";
+import {
+  computePlanProgress,
+  makePlanKey,
+  planContainsChapter,
+  resolveReaderCompletionStatus,
+  shouldRecordPlanCompletion,
+} from "@/lib/plans/plan-lifecycle";
 import { usePinchFontSize } from "@/lib/hooks/usePinchFontSize";
 import { createClient } from "@/lib/supabase/client";
 
@@ -133,11 +149,14 @@ function ReaderContent() {
   const [chapter, setChapter] = useState(initialChapter);
   const [translation, setTranslation] =
     useState<BibleTranslationId>(DEFAULT_TRANSLATION);
+  const [servedTranslationId, setServedTranslationId] =
+    useState<BibleTranslationId>(DEFAULT_TRANSLATION);
   const [translationReady, setTranslationReady] = useState(false);
   const [translationName, setTranslationName] = useState("Berean Standard Bible");
   const [verses, setVerses] = useState<BibleVerse[]>([]);
   const [loadingText, setLoadingText] = useState(true);
   const [textError, setTextError] = useState<string | null>(null);
+  const metadataRequestIdRef = useRef(0);
 
   // Restore saved translation preference from localStorage
   useEffect(() => {
@@ -189,6 +208,7 @@ function ReaderContent() {
     completed: boolean;
     physical: boolean;
   }>({ completed: false, physical: false });
+  const [chapterInActivePlan, setChapterInActivePlan] = useState(false);
   const [savingCompletion, setSavingCompletion] = useState(false);
 
   // Multi-verse selection (YouVersion-style), Reflect drawer & selector sheet
@@ -265,6 +285,11 @@ function ReaderContent() {
             setVerses(res.verses);
             if (res.translation_name) {
               setTranslationName(res.translation_name);
+            }
+            if (res.translation_id && isValidTranslation(res.translation_id)) {
+              setServedTranslationId(res.translation_id);
+            } else {
+              setServedTranslationId(translation);
             }
             setLoadingText(false);
           }
@@ -351,31 +376,154 @@ function ReaderContent() {
     };
   }, [loadBookmarks]);
 
+  const resolveActivePlansForReader = useCallback(
+    async (
+      supabase: ReturnType<typeof createClient>,
+      uid: string
+    ): Promise<{ planKey: string; title: string; sequence: ChapterRef[] }[]> => {
+      const circleIds = circles.map((c) => c.id);
+      const [{ data: activeSched }, { data: profileRow }, { data: circleRows }] =
+        await Promise.all([
+          supabase
+            .from("custom_schedules")
+            .select("id, title, schedule_items")
+            .eq("user_id", uid)
+            .eq("is_active", true)
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+          supabase
+            .from("profiles")
+            .select("active_plan_id, plan_resting")
+            .eq("id", uid)
+            .maybeSingle(),
+          circleIds.length > 0
+            ? supabase
+                .from("circles")
+                .select("id, name, shared_plan_id")
+                .in("id", circleIds)
+                .not("shared_plan_id", "is", null)
+            : activeCircleId
+              ? supabase
+                  .from("circles")
+                  .select("id, name, shared_plan_id")
+                  .eq("id", activeCircleId)
+                  .not("shared_plan_id", "is", null)
+              : Promise.resolve({ data: null }),
+        ]);
+
+      const plans: { planKey: string; title: string; sequence: ChapterRef[] }[] = [];
+
+      if (!profileRow?.plan_resting) {
+        if (activeSched?.id) {
+          const slots = Array.isArray(activeSched.schedule_items)
+            ? (activeSched.schedule_items as unknown as CustomScheduleSlot[])
+            : [];
+          plans.push({
+            planKey: makePlanKey("custom", activeSched.id),
+            title: activeSched.title || "Custom Plan",
+            sequence: getScheduleSequence(slots),
+          });
+        } else {
+          const presetId = isPresetPlanId(profileRow?.active_plan_id)
+            ? profileRow.active_plan_id
+            : "nt-90";
+          const preset =
+            READING_PLAN_PRESETS.find((p) => p.id === presetId) ||
+            READING_PLAN_PRESETS[0];
+          plans.push({
+            planKey: makePlanKey("preset", preset.id),
+            title: preset.title,
+            sequence: preset.sequence,
+          });
+        }
+      }
+
+      const orderedCircles = [...(circleRows || [])].sort((a, b) => {
+        if (a.id === activeCircleId) return -1;
+        if (b.id === activeCircleId) return 1;
+        return 0;
+      });
+      const chosenCircle = orderedCircles[0] ?? null;
+
+      if (chosenCircle?.id && chosenCircle.shared_plan_id) {
+        const parsed = parseSharedPlan(chosenCircle.shared_plan_id);
+        if (parsed?.kind === "preset") {
+          plans.push({
+            planKey: makePlanKey("circle", chosenCircle.id),
+            title: `${chosenCircle.name}: ${parsed.preset.title}`,
+            sequence: parsed.preset.sequence,
+          });
+        } else if (parsed?.kind === "custom") {
+          plans.push({
+            planKey: makePlanKey("circle", chosenCircle.id),
+            title: `${chosenCircle.name}: ${parsed.custom.title}`,
+            sequence: resolveUnifiedPlanSequence({
+              presetId: null,
+              books: parsed.custom.books,
+            }),
+          });
+        }
+      }
+
+      return plans;
+    },
+    [activeCircleId, circles]
+  );
+
   // Load chapter completion state, private highlights + circle verse notes
   const loadChapterMetadata = useCallback(async () => {
     if (!userId) return;
+    const reqId = ++metadataRequestIdRef.current;
     const supabase = createClient();
 
-    const [{ data: prog }, { data: highlightRows }] = await Promise.all([
-      supabase
-        .from("reading_progress")
-        .select("read_in_physical_bible")
+    const [{ data: prog }, { data: highlightRows }, activePlans] =
+      await Promise.all([
+        supabase
+          .from("reading_progress")
+          .select("read_in_physical_bible")
+          .eq("user_id", userId)
+          .eq("book", book)
+          .eq("chapter", chapter)
+          .maybeSingle(),
+        supabase
+          .from("verse_highlights")
+          .select("verse, color")
+          .eq("user_id", userId)
+          .eq("book", book)
+          .eq("chapter", chapter),
+        resolveActivePlansForReader(supabase, userId),
+      ]);
+    if (reqId !== metadataRequestIdRef.current) return;
+
+    const matchingPlanKeys = activePlans
+      .filter((p) => planContainsChapter(p.sequence, book, chapter))
+      .map((p) => p.planKey);
+
+    let completedPlanKeys = new Set<string>();
+    if (matchingPlanKeys.length > 0) {
+      const { data: planProgRows } = await supabase
+        .from("plan_chapter_progress")
+        .select("plan_key")
         .eq("user_id", userId)
+        .in("plan_key", matchingPlanKeys)
         .eq("book", book)
-        .eq("chapter", chapter)
-        .maybeSingle(),
-      supabase
-        .from("verse_highlights")
-        .select("verse, color")
-        .eq("user_id", userId)
-        .eq("book", book)
-        .eq("chapter", chapter),
-    ]);
+        .eq("chapter", chapter);
+      if (reqId !== metadataRequestIdRef.current) return;
+      completedPlanKeys = new Set((planProgRows || []).map((r) => r.plan_key));
+    }
+
+    const isCompleted = resolveReaderCompletionStatus({
+      hasLifetimeRead: Boolean(prog),
+      matchingActivePlanKeys: matchingPlanKeys,
+      completedActivePlanKeys: completedPlanKeys,
+    });
 
     setCompletionState({
-      completed: Boolean(prog),
+      completed: isCompleted,
       physical: Boolean(prog?.read_in_physical_bible),
     });
+    setChapterInActivePlan(matchingPlanKeys.length > 0);
 
     const nextHighlights: Record<number, HighlightColor> = {};
     for (const row of highlightRows || []) {
@@ -391,6 +539,7 @@ function ReaderContent() {
       .eq("book", book)
       .eq("chapter", chapter)
       .order("created_at", { ascending: true });
+    if (reqId !== metadataRequestIdRef.current) return;
 
     if (!rawNotes || rawNotes.length === 0) {
       setNotes([]);
@@ -402,6 +551,7 @@ function ReaderContent() {
       .from("profiles")
       .select("id, display_name")
       .in("id", authorIds);
+    if (reqId !== metadataRequestIdRef.current) return;
 
     const nameMap = new Map(
       (profiles || []).map((p) => [p.id, p.display_name])
@@ -422,7 +572,7 @@ function ReaderContent() {
         author_name: nameMap.get(n.user_id) || "Fellow Reader",
       }))
     );
-  }, [userId, book, chapter]);
+  }, [userId, book, chapter, resolveActivePlansForReader]);
 
   useEffect(() => {
     let active = true;
@@ -439,6 +589,9 @@ function ReaderContent() {
     nextChapter: number,
     targetVerse?: number
   ) {
+    if (nextBook !== book || nextChapter !== chapter) {
+      setChapterInActivePlan(false);
+    }
     setBook(nextBook);
     setChapter(nextChapter);
     setSelectedVerseNumbers([]);
@@ -646,62 +799,64 @@ function ReaderContent() {
     const supabase = createClient();
 
     try {
-      const [{ data: activeSched }, { data: profileRow }] = await Promise.all([
-        supabase
-          .from("custom_schedules")
-          .select("id")
-          .eq("user_id", userId)
-          .eq("is_active", true)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
-        supabase
-          .from("profiles")
-          .select("active_plan_id, plan_resting")
-          .eq("id", userId)
-          .maybeSingle(),
-      ]);
+      const activePlans = await resolveActivePlansForReader(supabase, userId);
+      const matchingPlans = activePlans.filter((p) =>
+        planContainsChapter(p.sequence, book, chapter)
+      );
+      const matchingPlanKeys = matchingPlans.map((p) => p.planKey);
 
-      const activePlanKeys: string[] = [];
-      if (!profileRow?.plan_resting) {
-        if (activeSched?.id) {
-          activePlanKeys.push(makePlanKey("custom", activeSched.id));
+      if (completionState.completed) {
+        if (matchingPlanKeys.length > 0) {
+          // Only unmark per-plan progress so lifetime Journey history is preserved
+          const { error: delError } = await supabase
+            .from("plan_chapter_progress")
+            .delete()
+            .eq("user_id", userId)
+            .in("plan_key", matchingPlanKeys)
+            .eq("book", book)
+            .eq("chapter", chapter);
+          if (delError) return;
         } else {
-          const presetId = isPresetPlanId(profileRow?.active_plan_id)
-            ? profileRow.active_plan_id
-            : "nt-90";
-          activePlanKeys.push(makePlanKey("preset", presetId));
-        }
-      }
-      if (activeCircleId) {
-        activePlanKeys.push(makePlanKey("circle", activeCircleId));
-      }
-
-      if (
-        completionState.completed &&
-        completionState.physical === physicalBible
-      ) {
-        await Promise.all([
-          supabase
+          const { error: delError } = await supabase
             .from("reading_progress")
             .delete()
             .eq("user_id", userId)
             .eq("book", book)
-            .eq("chapter", chapter),
-          activePlanKeys.length > 0
-            ? supabase
-                .from("plan_chapter_progress")
-                .delete()
-                .eq("user_id", userId)
-                .in("plan_key", activePlanKeys)
-                .eq("book", book)
-                .eq("chapter", chapter)
-            : Promise.resolve(),
-        ]);
+            .eq("chapter", chapter);
+          if (delError) return;
+        }
         setCompletionState({ completed: false, physical: false });
       } else {
         const nowIso = new Date().toISOString();
-        await Promise.all([
+        const currentKey = chapterKey(book, chapter);
+
+        // Snapshot existing progress before upserting so already-complete plans don't insert duplicate completions
+        const priorByKey = new Map<string, Set<string>>();
+        const earliestOtherByKey = new Map<string, string>();
+        if (matchingPlans.length > 0) {
+          const { data: priorRows } = await supabase
+            .from("plan_chapter_progress")
+            .select("plan_key, book, chapter, completed_at")
+            .eq("user_id", userId)
+            .in("plan_key", matchingPlanKeys);
+          for (const row of priorRows || []) {
+            let set = priorByKey.get(row.plan_key);
+            if (!set) {
+              set = new Set<string>();
+              priorByKey.set(row.plan_key, set);
+            }
+            const rk = chapterKey(row.book, row.chapter);
+            set.add(rk);
+            if (rk !== currentKey && row.completed_at) {
+              const prevEarliest = earliestOtherByKey.get(row.plan_key);
+              if (!prevEarliest || row.completed_at < prevEarliest) {
+                earliestOtherByKey.set(row.plan_key, row.completed_at);
+              }
+            }
+          }
+        }
+
+        const [rpRes, pcpRes] = await Promise.all([
           supabase.from("reading_progress").upsert(
             {
               user_id: userId,
@@ -712,9 +867,9 @@ function ReaderContent() {
             },
             { onConflict: "user_id,book,chapter" }
           ),
-          activePlanKeys.length > 0
+          matchingPlanKeys.length > 0
             ? supabase.from("plan_chapter_progress").upsert(
-                activePlanKeys.map((pk) => ({
+                matchingPlanKeys.map((pk) => ({
                   user_id: userId,
                   plan_key: pk,
                   book,
@@ -723,8 +878,64 @@ function ReaderContent() {
                 })),
                 { onConflict: "user_id,plan_key,book,chapter" }
               )
-            : Promise.resolve(),
+            : Promise.resolve({ error: null }),
         ]);
+
+        if (rpRes.error || pcpRes.error) return;
+
+        // Record plan_completions only for matching active plans transitioning from incomplete -> 100%
+        if (matchingPlans.length > 0) {
+          const transitioningPlans = matchingPlans.filter((plan) => {
+            const priorKeys = priorByKey.get(plan.planKey) ?? new Set<string>();
+            const wasComplete = computePlanProgress(
+              plan.sequence,
+              priorKeys
+            ).isComplete;
+            if (wasComplete) return false;
+            const nextKeys = new Set(priorKeys);
+            nextKeys.add(currentKey);
+            return computePlanProgress(plan.sequence, nextKeys).isComplete;
+          });
+
+          if (transitioningPlans.length > 0) {
+            const { data: latestComps } = await supabase
+              .from("plan_completions")
+              .select("plan_key, completed_at")
+              .eq("user_id", userId)
+              .in(
+                "plan_key",
+                transitioningPlans.map((p) => p.planKey)
+              )
+              .order("completed_at", { ascending: false });
+
+            const latestCompByKey = new Map<string, string>();
+            for (const row of latestComps || []) {
+              if (!latestCompByKey.has(row.plan_key)) {
+                latestCompByKey.set(row.plan_key, row.completed_at);
+              }
+            }
+
+            const completedInserts = transitioningPlans
+              .filter((plan) =>
+                shouldRecordPlanCompletion({
+                  latestCompletionAt: latestCompByKey.get(plan.planKey),
+                  earliestOtherChapterAt: earliestOtherByKey.get(plan.planKey),
+                })
+              )
+              .map((plan) => ({
+                user_id: userId,
+                plan_key: plan.planKey,
+                plan_title: plan.title,
+                total_chapters: plan.sequence.length,
+                completed_at: nowIso,
+              }));
+
+            if (completedInserts.length > 0) {
+              await supabase.from("plan_completions").insert(completedInserts);
+            }
+          }
+        }
+
         setCompletionState({ completed: true, physical: physicalBible });
       }
     } finally {
@@ -1038,7 +1249,7 @@ function ReaderContent() {
         <VerseActionTray
           book={book}
           chapter={chapter}
-          translationId={translation}
+          translationId={servedTranslationId}
           selectedVerses={selectedVerses}
           isSignedIn={Boolean(userId)}
           activeHighlightColor={activeHighlightColor}
@@ -1051,8 +1262,8 @@ function ReaderContent() {
           onOpenReflect={handleOpenReflectFromSelection}
           onClearSelection={() => setSelectedVerseNumbers([])}
         />
-      ) : (
-        /* Centered Floating Bottom Bar (Mark Chapter Read) */
+      ) : chapterInActivePlan ? (
+        /* Centered Floating Bottom Bar (Mark Read in Plan) */
         <div className="fixed bottom-20 inset-x-0 z-20 px-4 flex justify-center pointer-events-none">
           <div className="pointer-events-auto inline-flex items-center gap-2 bg-[#FAF9F6]/95 backdrop-blur-md border border-[#E6E1D6] rounded-full p-1.5 shadow-lg">
             <button
@@ -1060,21 +1271,21 @@ function ReaderContent() {
               disabled={savingCompletion}
               onClick={() => handleComplete(false)}
               className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition-colors cursor-pointer ${
-                completionState.completed && !completionState.physical
+                completionState.completed
                   ? "bg-[#4A6B5D] text-white"
                   : "bg-white hover:bg-[#F4F1EA] text-[#1F2937]"
               }`}
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>
-                {completionState.completed && !completionState.physical
-                  ? "Chapter Read"
-                  : "Mark Chapter Read"}
+                {completionState.completed
+                  ? "Read in Plan"
+                  : "Mark Read in Plan"}
               </span>
             </button>
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Custom Dark-Mode Selector Drawer for Book / Chapter / Version */}
       <ReaderSelectorSheet
@@ -1111,6 +1322,12 @@ function ReaderContent() {
           initialVerseEnd={reflectTarget.end}
           maxVerse={verses[verses.length - 1]?.verse || reflectTarget.end}
           verseText={reflectTarget.verseText}
+          getVerseRangeText={(start, end) =>
+            verses
+              .filter((v) => v.verse >= start && v.verse <= end)
+              .map((v) => v.text)
+              .join(" ")
+          }
           circles={circles}
           activeCircleId={activeCircleId}
           currentUserId={userId}

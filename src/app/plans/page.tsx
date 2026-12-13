@@ -20,11 +20,14 @@ import {
 import Navbar from "@/components/ui/Navbar";
 import QuietPageHeader from "@/components/ui/QuietPageHeader";
 import NewPlanFlow, { type NewPlanResult } from "@/components/plans/NewPlanFlow";
+import SwitchPlanModal from "@/components/plans/SwitchPlanModal";
+import { safeGetStorageItem, safeSetStorageItem } from "@/lib/storage/safe-storage";
 import { createClient } from "@/lib/supabase/client";
 import type { Json } from "@/lib/types/database";
 import {
-  buildSeededChapterRows,
+  buildKeepFinishedChapterRows,
   computePlanProgress,
+  countOverlappingFinishedChapters,
   formatCompletionDate,
   groupPlanProgressByKey,
   makePlanKey,
@@ -62,6 +65,36 @@ interface CirclePlanRow {
   shared_plan_id: string | null;
 }
 
+type PlanSwitchTarget =
+  | {
+      kind: "preset";
+      presetId: "nt-90" | "gospels-psalms";
+      title: string;
+      sequence: ChapterRef[];
+      toastMessage?: string;
+    }
+  | {
+      kind: "existing-custom";
+      scheduleId: string;
+      title: string;
+      sequence: ChapterRef[];
+    }
+  | {
+      kind: "new-custom";
+      title: string;
+      restDays: number[];
+      items: CustomScheduleSlot[];
+      sequence: ChapterRef[];
+      toastMessage?: string;
+      circleId?: string;
+    };
+
+interface PendingPlanSwitch {
+  target: PlanSwitchTarget;
+  overlapCount: number;
+  totalChapters: number;
+}
+
 function getScheduleSequence(items: CustomScheduleSlot[]): ChapterRef[] {
   const seen = new Set<string>();
   const seq: ChapterRef[] = [];
@@ -95,12 +128,15 @@ export default function PlansPage() {
   const [circlePlans, setCirclePlans] = useState<CirclePlanRow[]>([]);
 
   const [newPlanOpen, setNewPlanOpen] = useState(false);
+  const [pendingSwitch, setPendingSwitch] = useState<PendingPlanSwitch | null>(
+    null
+  );
+  const [switchingPlan, setSwitchingPlan] = useState(false);
   const [activeDetailsOpen, setActiveDetailsOpen] = useState(false);
   const [expandedPlanIds, setExpandedPlanIds] = useState<Set<string>>(
     () => new Set()
   );
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
   const [syncingCircleId, setSyncingCircleId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -150,15 +186,12 @@ export default function PlansPage() {
     } = await supabase.auth.getUser();
 
     if (!user) {
-      router.push("/login");
+      router.replace("/login");
       return;
     }
     setUserId(user.id);
 
-    const saved =
-      typeof window !== "undefined"
-        ? localStorage.getItem("selected_reading_plan")
-        : null;
+    const saved = safeGetStorageItem("selected_reading_plan");
     if (saved === "nt-90" || saved === "gospels-psalms") {
       setPlanId(saved);
     }
@@ -259,49 +292,255 @@ export default function PlansPage() {
     READING_PLAN_PRESETS.find((p) => p.id === planId) ||
     READING_PLAN_PRESETS[0];
 
-  async function selectPresetPlan(
-    id: "nt-90" | "gospels-psalms",
-    options?: { countPreviouslyRead?: boolean }
-  ) {
-    setPlanId(id);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("selected_reading_plan", id);
+  function getExistingProgressForTarget(
+    target: PlanSwitchTarget
+  ): Set<string> | undefined {
+    if (target.kind === "preset") {
+      return planProgressByKey.get(makePlanKey("preset", target.presetId));
     }
-    if (userId) {
+    if (target.kind === "existing-custom") {
+      return planProgressByKey.get(makePlanKey("custom", target.scheduleId));
+    }
+    if (target.circleId) {
+      return planProgressByKey.get(makePlanKey("circle", target.circleId));
+    }
+    return undefined;
+  }
+
+  async function executePlanSwitch(
+    target: PlanSwitchTarget,
+    mode: "keep" | "fresh"
+  ) {
+    if (!userId) return;
+    setSwitchingPlan(true);
+    if (target.kind === "new-custom" && target.circleId) {
+      setSyncingCircleId(target.circleId);
+    }
+
+    try {
       const supabase = createClient();
-      const ops: PromiseLike<unknown>[] = [
-        supabase
-          .from("profiles")
-          .update({ active_plan_id: id, plan_resting: false })
-          .eq("id", userId),
-        supabase
-          .from("custom_schedules")
-          .update({ is_active: false })
-          .eq("user_id", userId),
-      ];
-      if (options?.countPreviouslyRead) {
-        const preset = READING_PLAN_PRESETS.find((p) => p.id === id);
-        if (preset) {
-          const seedRows = buildSeededChapterRows(
-            userId,
-            makePlanKey("preset", id),
-            preset.sequence,
-            completedKeys
+
+      if (target.kind === "preset") {
+        setPlanId(target.presetId);
+        safeSetStorageItem("selected_reading_plan", target.presetId);
+
+        const targetPlanKey = makePlanKey("preset", target.presetId);
+        const ops: PromiseLike<unknown>[] = [
+          supabase
+            .from("profiles")
+            .update({ active_plan_id: target.presetId, plan_resting: false })
+            .eq("id", userId),
+          supabase
+            .from("custom_schedules")
+            .update({ is_active: false })
+            .eq("user_id", userId),
+        ];
+
+        if (mode === "fresh") {
+          ops.push(
+            supabase
+              .from("plan_chapter_progress")
+              .delete()
+              .eq("user_id", userId)
+              .eq("plan_key", targetPlanKey)
           );
-          if (seedRows.length > 0) {
+        } else {
+          const rows = buildKeepFinishedChapterRows(
+            userId,
+            targetPlanKey,
+            target.sequence,
+            completedKeys,
+            planProgressByKey.get(targetPlanKey)
+          );
+          if (rows.length > 0) {
             ops.push(
               supabase
                 .from("plan_chapter_progress")
-                .upsert(seedRows, { onConflict: "user_id,plan_key,book,chapter" })
+                .upsert(rows, { onConflict: "user_id,plan_key,book,chapter" })
             );
           }
         }
+
+        await Promise.all(ops);
+        await loadPlans();
+        showToast(target.toastMessage ?? "Reading plan updated.");
+        return;
       }
+
+      if (target.kind === "existing-custom") {
+        const { error: deactivateErr } = await supabase
+          .from("custom_schedules")
+          .update({ is_active: false })
+          .eq("user_id", userId);
+        if (deactivateErr) {
+          showToast("Could not switch plans. Please try again.");
+          return;
+        }
+        const { error: activateErr } = await supabase
+          .from("custom_schedules")
+          .update({ is_active: true })
+          .eq("id", target.scheduleId);
+        if (activateErr) {
+          showToast("Could not activate the selected plan. Please try again.");
+          await loadPlans();
+          return;
+        }
+
+        const targetPlanKey = makePlanKey("custom", target.scheduleId);
+        const ops: PromiseLike<unknown>[] = [
+          supabase
+            .from("profiles")
+            .update({ plan_resting: false })
+            .eq("id", userId),
+        ];
+
+        if (mode === "fresh") {
+          ops.push(
+            supabase
+              .from("plan_chapter_progress")
+              .delete()
+              .eq("user_id", userId)
+              .eq("plan_key", targetPlanKey)
+          );
+        } else {
+          const rows = buildKeepFinishedChapterRows(
+            userId,
+            targetPlanKey,
+            target.sequence,
+            completedKeys,
+            planProgressByKey.get(targetPlanKey)
+          );
+          if (rows.length > 0) {
+            ops.push(
+              supabase
+                .from("plan_chapter_progress")
+                .upsert(rows, { onConflict: "user_id,plan_key,book,chapter" })
+            );
+          }
+        }
+
+        await Promise.all(ops);
+        await loadPlans();
+        showToast("Reading plan switched.");
+        return;
+      }
+
+      // target.kind === "new-custom"
+      const { error: deactivateErr } = await supabase
+        .from("custom_schedules")
+        .update({ is_active: false })
+        .eq("user_id", userId);
+      if (deactivateErr) {
+        showToast("Could not switch plans. Please try again.");
+        return;
+      }
+
+      const { data: inserted, error: insertErr } = await supabase
+        .from("custom_schedules")
+        .insert({
+          user_id: userId,
+          title: target.title,
+          rest_days: target.restDays,
+          schedule_items: target.items as unknown as Json,
+          is_active: true,
+        })
+        .select("id")
+        .single();
+
+      if (insertErr || !inserted) {
+        showToast("Could not save your new plan. Please try again.");
+        await loadPlans();
+        return;
+      }
+
+      const ops: PromiseLike<unknown>[] = [
+        supabase
+          .from("profiles")
+          .update({ plan_resting: false })
+          .eq("id", userId),
+      ];
+
+      if (mode === "keep") {
+        const sourcePlanKeys = target.circleId
+          ? planProgressByKey.get(makePlanKey("circle", target.circleId))
+          : undefined;
+        const rows = buildKeepFinishedChapterRows(
+          userId,
+          makePlanKey("custom", inserted.id),
+          target.sequence,
+          completedKeys,
+          sourcePlanKeys
+        );
+        if (rows.length > 0) {
+          ops.push(
+            supabase
+              .from("plan_chapter_progress")
+              .upsert(rows, { onConflict: "user_id,plan_key,book,chapter" })
+          );
+        }
+      }
+
       await Promise.all(ops);
       await loadPlans();
+      showToast(target.toastMessage ?? `"${target.title}" activated.`);
+    } finally {
+      setPendingSwitch(null);
+      setSwitchingPlan(false);
+      setSyncingCircleId(null);
+      setOpenMenuId(null);
     }
+  }
+
+  function requestPlanSwitch(target: PlanSwitchTarget) {
+    if (!userId) return;
     setOpenMenuId(null);
-    showToast("Reading plan updated.");
+    const existingPlanKeys = getExistingProgressForTarget(target);
+    const overlap = countOverlappingFinishedChapters(
+      target.sequence,
+      completedKeys,
+      existingPlanKeys
+    );
+
+    if (overlap.shouldPrompt) {
+      setPendingSwitch({
+        target,
+        overlapCount: overlap.overlapCount,
+        totalChapters: overlap.totalChapters,
+      });
+      return;
+    }
+
+    void executePlanSwitch(target, "fresh");
+  }
+
+  function selectPresetPlan(
+    id: "nt-90" | "gospels-psalms",
+    toastMessage?: string
+  ) {
+    const preset =
+      READING_PLAN_PRESETS.find((p) => p.id === id) || READING_PLAN_PRESETS[0];
+    requestPlanSwitch({
+      kind: "preset",
+      presetId: preset.id,
+      title: preset.title,
+      sequence: preset.sequence,
+      toastMessage,
+    });
+  }
+
+  async function handleResumePlan() {
+    if (!userId) return;
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("profiles")
+      .update({ plan_resting: false })
+      .eq("id", userId);
+    if (error) {
+      showToast("Could not resume plan. Please try again.");
+      return;
+    }
+    await loadPlans();
+    showToast("Reading plan resumed.");
   }
 
   async function handleRestartPlan(planKey: string, title: string) {
@@ -341,87 +580,42 @@ export default function PlansPage() {
     showToast("Resting from reading plans. Your progress is saved.");
   }
 
-  async function handleNewPlanComplete(result: NewPlanResult) {
+  function handleNewPlanComplete(result: NewPlanResult) {
     if (!userId) return;
-    setSaving(true);
-    try {
-      if (result.kind === "preset" && result.presetId) {
-        await selectPresetPlan(result.presetId, {
-          countPreviouslyRead: result.countPreviouslyRead,
-        });
-        setNewPlanOpen(false);
-        return;
-      }
+    setNewPlanOpen(false);
 
-      const supabase = createClient();
-      const { error: deactivateErr } = await supabase
-        .from("custom_schedules")
-        .update({ is_active: false })
-        .eq("user_id", userId);
-
-      if (deactivateErr) {
-        showToast("Could not switch plans. Please try again.");
-        return;
-      }
-
-      const items: CustomScheduleSlot[] = [
-        {
-          timeOfDay: "Morning",
-          track: result.books.join(", "),
-          chaptersPerDay: result.chaptersPerDay,
-        },
-      ];
-
-      const { data: inserted, error } = await supabase
-        .from("custom_schedules")
-        .insert({
-          user_id: userId,
-          title: result.title,
-          rest_days: result.restDays,
-          schedule_items: items as unknown as Json,
-          is_active: true,
-        })
-        .select("id")
-        .single();
-
-      if (error || !inserted) {
-        showToast("Could not save your new plan. Please try again.");
-        await loadPlans();
-        return;
-      }
-
-      await supabase
-        .from("profiles")
-        .update({ plan_resting: false })
-        .eq("id", userId);
-
-      if (result.countPreviouslyRead) {
-        const seq = getScheduleSequence(items);
-        const seedRows = buildSeededChapterRows(
-          userId,
-          makePlanKey("custom", inserted.id),
-          seq,
-          completedKeys
-        );
-        if (seedRows.length > 0) {
-          await supabase
-            .from("plan_chapter_progress")
-            .upsert(seedRows, { onConflict: "user_id,plan_key,book,chapter" });
-        }
-      }
-
-      setNewPlanOpen(false);
-      await loadPlans();
-      showToast(`"${result.title}" activated.`);
-    } finally {
-      setSaving(false);
+    if (result.kind === "preset" && result.presetId) {
+      selectPresetPlan(result.presetId);
+      return;
     }
+
+    const items: CustomScheduleSlot[] = [
+      {
+        timeOfDay: "Morning",
+        track: result.books.join(", "),
+        chaptersPerDay: result.chaptersPerDay,
+      },
+    ];
+    const sequence = getScheduleSequence(items);
+    requestPlanSwitch({
+      kind: "new-custom",
+      title: result.title,
+      restDays: result.restDays,
+      items,
+      sequence,
+      toastMessage: `"${result.title}" activated.`,
+    });
   }
 
   async function handleToggleActiveRestDay(day: number) {
     if (!activeCustom) return;
     const prevRest = activeCustom.rest_days;
-    const nextRest = prevRest.includes(day)
+    const isRemoving = prevRest.includes(day);
+    if (!isRemoving && prevRest.length >= 6) {
+      showToast("Keep at least 1 reading day each week.");
+      return;
+    }
+    const nextRest = isRemoving
       ? prevRest.filter((d) => d !== day)
       : [...prevRest, day];
 
@@ -445,49 +639,19 @@ export default function PlansPage() {
     }
   }
 
-  async function handleActivateSchedule(id: string) {
+  function handleActivateSchedule(sched: CustomScheduleRow) {
     if (!userId) return;
-    const supabase = createClient();
-    const { error: deactivateErr } = await supabase
-      .from("custom_schedules")
-      .update({ is_active: false })
-      .eq("user_id", userId);
-    if (deactivateErr) {
-      showToast("Could not switch plans. Please try again.");
-      return;
-    }
-    const { error: activateErr } = await supabase
-      .from("custom_schedules")
-      .update({ is_active: true })
-      .eq("id", id);
-    if (activateErr) {
-      showToast("Could not activate the selected plan. Please try again.");
-      await loadPlans();
-      return;
-    }
-    await supabase
-      .from("profiles")
-      .update({ plan_resting: false })
-      .eq("id", userId);
-    setOpenMenuId(null);
-    await loadPlans();
-    showToast("Reading plan switched.");
+    requestPlanSwitch({
+      kind: "existing-custom",
+      scheduleId: sched.id,
+      title: sched.title,
+      sequence: getScheduleSequence(sched.schedule_items),
+    });
   }
 
-  async function handleLeaveCustomSchedule(id: string) {
+  function handleLeaveCustomSchedule() {
     if (!userId) return;
-    const supabase = createClient();
-    const { error } = await supabase
-      .from("custom_schedules")
-      .update({ is_active: false })
-      .eq("id", id);
-    if (error) {
-      showToast("Could not switch back to preset plan.");
-      return;
-    }
-    setOpenMenuId(null);
-    await loadPlans();
-    showToast("Switched back to preset plan.");
+    selectPresetPlan(activePreset.id, "Switched back to preset plan.");
   }
 
   async function handleDeleteSchedule(id: string) {
@@ -497,59 +661,48 @@ export default function PlansPage() {
       showToast("Could not delete reading plan. Please try again.");
       return;
     }
+    if (userId) {
+      await supabase
+        .from("plan_chapter_progress")
+        .delete()
+        .eq("user_id", userId)
+        .eq("plan_key", makePlanKey("custom", id));
+    }
     setOpenMenuId(null);
     await loadPlans();
     showToast("Reading plan deleted.");
   }
 
-  async function handleSyncCirclePlan(circle: CirclePlanRow) {
+  function handleSyncCirclePlan(circle: CirclePlanRow) {
     if (!userId || !circle.shared_plan_id) return;
     const parsed = parseSharedPlan(circle.shared_plan_id);
     if (!parsed) return;
 
-    setSyncingCircleId(circle.id);
-    try {
-      if (parsed.kind === "preset") {
-        await selectPresetPlan(parsed.preset.id);
-      } else {
-        const supabase = createClient();
-        const { error: deactivateErr } = await supabase
-          .from("custom_schedules")
-          .update({ is_active: false })
-          .eq("user_id", userId);
-        if (deactivateErr) {
-          showToast("Could not sync Circle plan. Please try again.");
-          return;
-        }
-
-        const items: CustomScheduleSlot[] = [
-          {
-            timeOfDay: "Morning",
-            track: parsed.custom.books.join(", "),
-            chaptersPerDay: parsed.custom.chaptersPerDay,
-          },
-        ];
-
-        const { error: insertErr } = await supabase
-          .from("custom_schedules")
-          .insert({
-            user_id: userId,
-            title: parsed.custom.title,
-            rest_days: parsed.custom.restDays,
-            schedule_items: items as unknown as Json,
-            is_active: true,
-          });
-        if (insertErr) {
-          showToast("Could not sync Circle plan. Please try again.");
-          await loadPlans();
-          return;
-        }
-        await loadPlans();
-        showToast(`Synced to "${parsed.custom.title}".`);
-      }
-    } finally {
-      setSyncingCircleId(null);
+    if (parsed.kind === "preset") {
+      selectPresetPlan(
+        parsed.preset.id,
+        `Synced to "${parsed.preset.title}".`
+      );
+      return;
     }
+
+    const items: CustomScheduleSlot[] = [
+      {
+        timeOfDay: "Morning",
+        track: parsed.custom.books.join(", "),
+        chaptersPerDay: parsed.custom.chaptersPerDay,
+      },
+    ];
+    const sequence = getScheduleSequence(items);
+    requestPlanSwitch({
+      kind: "new-custom",
+      title: parsed.custom.title,
+      restDays: parsed.custom.restDays,
+      items,
+      sequence,
+      circleId: circle.id,
+      toastMessage: `Synced to "${parsed.custom.title}".`,
+    });
   }
 
   if (loading) {
@@ -631,11 +784,7 @@ export default function PlansPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() =>
-                    activeCustom
-                      ? handleActivateSchedule(activeCustom.id)
-                      : selectPresetPlan(planId)
-                  }
+                  onClick={handleResumePlan}
                   className="px-3.5 py-2 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs font-semibold shrink-0 transition-colors cursor-pointer"
                 >
                   Resume
@@ -712,9 +861,7 @@ export default function PlansPage() {
                           <button
                             type="button"
                             role="menuitem"
-                            onClick={() =>
-                              handleLeaveCustomSchedule(activeCustom.id)
-                            }
+                            onClick={handleLeaveCustomSchedule}
                             className="w-full text-left px-3 py-2 text-xs text-[#1F2937] dark:text-[#F3F2EE] hover:bg-[#F4F1EA] dark:hover:bg-[#262623] transition-colors cursor-pointer"
                           >
                             Switch to preset
@@ -818,7 +965,7 @@ export default function PlansPage() {
                     </button>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {sched.is_active ? (
+                      {!planResting && sched.is_active ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EBF1EE] dark:bg-[#202923] text-[11px] font-semibold text-[#4A6B5D] dark:text-[#7C9A82]">
                           <Check className="w-3 h-3" />
                           Active
@@ -826,7 +973,7 @@ export default function PlansPage() {
                       ) : (
                         <button
                           type="button"
-                          onClick={() => handleActivateSchedule(sched.id)}
+                          onClick={() => handleActivateSchedule(sched)}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs font-medium transition-colors cursor-pointer shrink-0"
                         >
                           <RefreshCw className="w-3 h-3" />
@@ -880,7 +1027,7 @@ export default function PlansPage() {
             })}
 
             {READING_PLAN_PRESETS.map((preset) => {
-              const isCurrent = !activeCustom && planId === preset.id;
+              const isCurrent = !planResting && !activeCustom && planId === preset.id;
               const isExpanded = expandedPlanIds.has(preset.id);
               return (
                 <div key={preset.id} className="px-4 py-3 space-y-2">
@@ -1103,10 +1250,31 @@ export default function PlansPage() {
       <NewPlanFlow
         open={newPlanOpen}
         mode="personal"
-        saving={saving}
+        saving={switchingPlan}
         initialPresetId={planId}
         onClose={() => setNewPlanOpen(false)}
         onComplete={handleNewPlanComplete}
+      />
+
+      <SwitchPlanModal
+        open={Boolean(pendingSwitch)}
+        planTitle={pendingSwitch?.target.title ?? ""}
+        overlapCount={pendingSwitch?.overlapCount ?? 0}
+        totalChapters={pendingSwitch?.totalChapters ?? 0}
+        saving={switchingPlan}
+        onKeepFinished={() => {
+          if (pendingSwitch) {
+            return executePlanSwitch(pendingSwitch.target, "keep");
+          }
+        }}
+        onStartFresh={() => {
+          if (pendingSwitch) {
+            return executePlanSwitch(pendingSwitch.target, "fresh");
+          }
+        }}
+        onCancel={() => {
+          if (!switchingPlan) setPendingSwitch(null);
+        }}
       />
     </div>
   );

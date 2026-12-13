@@ -16,6 +16,7 @@ import {
   isValidTranslation,
   type BibleChapterResponse,
 } from "@/lib/bible/bible-api";
+import { safeGetStorageItem } from "@/lib/storage/safe-storage";
 import {
   formatNoteDate,
   formatVerseRef,
@@ -69,6 +70,7 @@ export function ChapterNotesModal({
   chapter,
   notes,
   isRead,
+  inPlan = true,
   savingRead = false,
   onToggleRead,
   onClose,
@@ -77,6 +79,7 @@ export function ChapterNotesModal({
   chapter: number;
   notes: PrivateVerseNote[];
   isRead: boolean;
+  inPlan?: boolean;
   savingRead?: boolean;
   onToggleRead: () => void;
   onClose: () => void;
@@ -102,10 +105,7 @@ export function ChapterNotesModal({
     if (notes.length === 0) return;
     let cancelled = false;
 
-    const saved =
-      typeof window !== "undefined"
-        ? localStorage.getItem(TRANSLATION_STORAGE_KEY)
-        : null;
+    const saved = safeGetStorageItem(TRANSLATION_STORAGE_KEY);
     const translation = isValidTranslation(saved) ? saved : DEFAULT_TRANSLATION;
 
     fetchChapter(bookName, chapter, translation)
@@ -177,31 +177,33 @@ export function ChapterNotesModal({
           </button>
         </div>
 
-        {/* Mark Chapter Read Pill (matches Bible Reader) */}
-        <div className="px-5 py-3 border-b border-[#E6E1D6]/70 dark:border-[#2E2E2B]/70 bg-[#F4F1EA]/40 dark:bg-[#141413]/40 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            disabled={savingRead}
-            onClick={onToggleRead}
-            aria-pressed={isRead}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition-colors cursor-pointer disabled:opacity-60 ${
-              isRead
-                ? "bg-[#4A6B5D] dark:bg-[#7C9A82] text-white dark:text-[#141413]"
-                : "bg-white dark:bg-[#252522] border border-[#E6E1D6] dark:border-[#2E2E2B] hover:bg-[#F4F1EA] dark:hover:bg-[#2E2E2B] text-[#1F2937] dark:text-[#F3F2EE]"
-            }`}
-          >
-            {savingRead ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <CheckCircle2 className="w-3.5 h-3.5" />
-            )}
-            <span>{isRead ? "Chapter Read" : "Mark Chapter Read"}</span>
-          </button>
+        {/* Plan-Specific Mark Chapter Read Pill */}
+        {inPlan && (
+          <div className="px-5 py-3 border-b border-[#E6E1D6]/70 dark:border-[#2E2E2B]/70 bg-[#F4F1EA]/40 dark:bg-[#141413]/40 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              disabled={savingRead}
+              onClick={onToggleRead}
+              aria-pressed={isRead}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium transition-colors cursor-pointer disabled:opacity-60 ${
+                isRead
+                  ? "bg-[#4A6B5D] dark:bg-[#7C9A82] text-white dark:text-[#141413]"
+                  : "bg-white dark:bg-[#252522] border border-[#E6E1D6] dark:border-[#2E2E2B] hover:bg-[#F4F1EA] dark:hover:bg-[#2E2E2B] text-[#1F2937] dark:text-[#F3F2EE]"
+              }`}
+            >
+              {savingRead ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              )}
+              <span>{isRead ? "Read in Plan" : "Mark Read in Plan"}</span>
+            </button>
 
-          <span className="text-[11px] text-[#6B7280] dark:text-[#A3A19A]">
-            {isRead ? "Tap to unmark" : "Track without leaving"}
-          </span>
-        </div>
+            <span className="text-[11px] text-[#6B7280] dark:text-[#A3A19A]">
+              {isRead ? "Tap to unmark in plan" : "Track in current plan"}
+            </span>
+          </div>
+        )}
 
         <div className="max-h-[55vh] overflow-y-auto px-5 py-4 space-y-3">
           {notes.length === 0 ? (

@@ -121,6 +121,18 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+    const { data: prayerRow } = await supabase
+      .from("prayer_requests")
+      .select("id, circle_id")
+      .eq("id", prayerId)
+      .eq("circle_id", circleId!)
+      .maybeSingle();
+    if (!prayerRow) {
+      return Response.json(
+        { error: "Prayer request not found in this circle" },
+        { status: 404 }
+      );
+    }
     const { data: responders } = await supabase
       .from("prayer_responses")
       .select("user_id")
@@ -229,11 +241,18 @@ export async function POST(request: Request) {
     }
   });
 
+  let pruned = 0;
   if (staleEndpoints.length > 0) {
     try {
-      await supabase.rpc("prune_stale_push_endpoints", {
-        p_endpoints: staleEndpoints,
-      });
+      const { error: pruneError } = await supabase.rpc(
+        "prune_stale_push_endpoints",
+        {
+          p_endpoints: staleEndpoints,
+        }
+      );
+      if (!pruneError) {
+        pruned = staleEndpoints.length;
+      }
     } catch {
       // Best-effort pruning; do not fail push notification response
     }
@@ -242,7 +261,7 @@ export async function POST(request: Request) {
   return Response.json({
     sent,
     attempted: subs.length,
-    pruned: staleEndpoints.length,
+    pruned,
     configured: true,
   });
 }

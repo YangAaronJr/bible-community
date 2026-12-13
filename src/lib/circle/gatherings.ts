@@ -37,7 +37,6 @@ export interface GatheringIcsInput {
 }
 
 const MS_PER_MINUTE = 60 * 1000;
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
 /**
  * Escapes text values per RFC 5545 Section 3.3.11.
@@ -173,7 +172,7 @@ export function buildGatheringIcsFilename(title: string, startsAt: string): stri
     return `${slug}.ics`;
   }
   const pad = (n: number) => String(n).padStart(2, "0");
-  const datePart = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+  const datePart = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   return `${slug}-${datePart}.ics`;
 }
 
@@ -216,16 +215,18 @@ export function computeNextOccurrenceIso(
   nowMs: number = Date.now()
 ): string {
   const stepDays = recurrence === "biweekly" ? 14 : 7;
-  const stepMs = stepDays * MS_PER_DAY;
-  const startMs = new Date(startsAt).getTime();
-  if (Number.isNaN(startMs)) {
-    return new Date(nowMs + stepMs).toISOString();
+  const start = new Date(startsAt);
+  if (Number.isNaN(start.getTime())) {
+    const fallback = new Date(nowMs);
+    fallback.setDate(fallback.getDate() + stepDays);
+    return fallback.toISOString();
   }
-  let nextMs = startMs + stepMs;
-  while (nextMs <= nowMs) {
-    nextMs += stepMs;
+  const next = new Date(start.getTime());
+  next.setDate(next.getDate() + stepDays);
+  while (next.getTime() <= nowMs) {
+    next.setDate(next.getDate() + stepDays);
   }
-  return new Date(nextMs).toISOString();
+  return next.toISOString();
 }
 
 /**

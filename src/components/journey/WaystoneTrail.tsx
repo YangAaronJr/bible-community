@@ -9,13 +9,13 @@ import {
 } from "@/components/journey/ChapterNotesInline";
 import {
   CANONICAL_MOVEMENTS,
-  getMovementProgress,
   type CanonicalMovement,
 } from "@/components/journey/movements";
 import { chapterKey, type BibleBook } from "@/lib/plans/reading-plans";
 
 interface WaystoneTrailProps {
   completedByBook: Map<string, Set<number>>;
+  isChapterRead?: (book: string, chapter: number) => boolean;
   notesByBookChapter: Map<string, PrivateVerseNote[]>;
   todayChapterKeys: Set<string>;
   plannedChapterKeys: Set<string>;
@@ -221,6 +221,7 @@ function SCurveTrail({
 
 export default function WaystoneTrail({
   completedByBook,
+  isChapterRead,
   notesByBookChapter,
   todayChapterKeys,
   plannedChapterKeys,
@@ -234,12 +235,6 @@ export default function WaystoneTrail({
   for (const key of todayChapterKeys) {
     const [bookName] = key.split("::");
     if (bookName) todayBooks.add(bookName);
-  }
-
-  const plannedBooks = new Set<string>();
-  for (const key of plannedChapterKeys) {
-    const [bookName] = key.split("::");
-    if (bookName) plannedBooks.add(bookName);
   }
 
   const [selectedMovementId, setSelectedMovementId] = useState<string | null>(
@@ -357,61 +352,83 @@ export default function WaystoneTrail({
   const movementPoints: TrailPoint[] = [...CANONICAL_MOVEMENTS]
     .reverse()
     .map((movement) => {
-    const stats = getMovementProgress(movement, completedByBook);
-    const isToday = movement.books.some((b) => todayBooks.has(b.name));
-    const isComplete =
-      stats.totalChapters > 0 && stats.readChapters >= stats.totalChapters;
-    const isActive = stats.readChapters > 0 && !isComplete;
-    const isPlanned = movement.books.some((b) => plannedBooks.has(b.name));
-
-    let sublabel: string | undefined;
-    if (isToday) {
-      const todayBook = movement.books.find((b) => todayBooks.has(b.name));
-      if (todayBook) {
-        const firstTodayKey = Array.from(todayChapterKeys).find((k) =>
-          k.startsWith(`${todayBook.name}::`)
-        );
-        const chNum = firstTodayKey ? firstTodayKey.split("::")[1] : undefined;
-        sublabel = chNum ? `${todayBook.name} ${chNum}` : todayBook.name;
+      let plannedChapters = 0;
+      let readPlannedChapters = 0;
+      for (const book of movement.books) {
+        const readSet = completedByBook.get(book.name);
+        for (let ch = 1; ch <= book.chapters; ch++) {
+          if (!plannedChapterKeys.has(chapterKey(book.name, ch))) continue;
+          plannedChapters++;
+          if (readSet?.has(ch)) {
+            readPlannedChapters++;
+          }
+        }
       }
-    } else if (isActive) {
-      const latestBook = [...movement.books]
-        .reverse()
-        .find((b) => (completedByBook.get(b.name)?.size ?? 0) > 0);
-      if (latestBook) {
-        const chapters = Array.from(
-          completedByBook.get(latestBook.name) ?? []
-        );
-        const maxCh = chapters.length > 0 ? Math.max(...chapters) : 1;
-        sublabel = `${latestBook.name} ${maxCh}`;
-      }
-    }
 
-    return {
-      id: movement.id,
-      label: movement.name === "Wisdom & Poetry" ? "Wisdom" : movement.name,
-      sublabel,
-      state: isToday
-        ? "today"
-        : isComplete
-        ? "complete"
-        : isActive
-        ? "active"
-        : isPlanned
-        ? "planned"
-        : "untouched",
-    };
-  });
+      const isToday = movement.books.some((b) => todayBooks.has(b.name));
+      const isPlanned = plannedChapters > 0;
+      const isComplete =
+        plannedChapters > 0 && readPlannedChapters >= plannedChapters;
+      const isActive = readPlannedChapters > 0 && !isComplete;
+
+      let sublabel: string | undefined;
+      if (isToday) {
+        const todayBook = movement.books.find((b) => todayBooks.has(b.name));
+        if (todayBook) {
+          const firstTodayKey = Array.from(todayChapterKeys).find((k) =>
+            k.startsWith(`${todayBook.name}::`)
+          );
+          const chNum = firstTodayKey ? firstTodayKey.split("::")[1] : undefined;
+          sublabel = chNum ? `${todayBook.name} ${chNum}` : todayBook.name;
+        }
+      } else if (isActive) {
+        const latestBook = [...movement.books]
+          .reverse()
+          .find((b) => (completedByBook.get(b.name)?.size ?? 0) > 0);
+        if (latestBook) {
+          const chapters = Array.from(
+            completedByBook.get(latestBook.name) ?? []
+          );
+          const maxCh = chapters.length > 0 ? Math.max(...chapters) : 1;
+          sublabel = `${latestBook.name} ${maxCh}`;
+        }
+      }
+
+      return {
+        id: movement.id,
+        label: movement.name === "Wisdom & Poetry" ? "Wisdom" : movement.name,
+        sublabel,
+        state: isToday
+          ? "today"
+          : isComplete
+          ? "complete"
+          : isActive
+          ? "active"
+          : isPlanned
+          ? "planned"
+          : "untouched",
+      };
+    });
 
   // Build Level 2 book points (flipped: later books at top, earlier books at bottom)
   const bookPoints: TrailPoint[] = activeMovement
     ? [...activeMovement.books].reverse().map((book) => {
         const readSet = completedByBook.get(book.name);
-        const readCount = readSet?.size ?? 0;
+        let plannedInBook = 0;
+        let readPlannedInBook = 0;
+        for (let ch = 1; ch <= book.chapters; ch++) {
+          if (!plannedChapterKeys.has(chapterKey(book.name, ch))) continue;
+          plannedInBook++;
+          if (readSet?.has(ch)) {
+            readPlannedInBook++;
+          }
+        }
+
         const isToday = todayBooks.has(book.name);
-        const isComplete = readCount >= book.chapters;
-        const isActive = readCount > 0 && !isComplete;
-        const isPlanned = plannedBooks.has(book.name);
+        const isPlanned = plannedInBook > 0;
+        const isComplete =
+          plannedInBook > 0 && readPlannedInBook >= plannedInBook;
+        const isActive = readPlannedInBook > 0 && !isComplete;
 
         let sublabel: string | undefined;
         if (isToday) {
@@ -547,7 +564,10 @@ export default function WaystoneTrail({
               const getChapterState = (ch: number): TrailNodeState => {
                 const key = chapterKey(activeBook.name, ch);
                 if (todayChapterKeys.has(key)) return "today";
-                if (completedByBook.get(activeBook.name)?.has(ch)) {
+                if (
+                  plannedChapterKeys.has(key) &&
+                  completedByBook.get(activeBook.name)?.has(ch)
+                ) {
                   return "complete";
                 }
                 if (plannedChapterKeys.has(key)) return "planned";
@@ -669,11 +689,21 @@ export default function WaystoneTrail({
               `${activeNotesModal.bookName}:${activeNotesModal.chapter}`
             ) ?? []
           }
-          isRead={Boolean(
-            completedByBook
-              .get(activeNotesModal.bookName)
-              ?.has(activeNotesModal.chapter)
+          inPlan={plannedChapterKeys.has(
+            chapterKey(activeNotesModal.bookName, activeNotesModal.chapter)
           )}
+          isRead={
+            isChapterRead
+              ? isChapterRead(
+                  activeNotesModal.bookName,
+                  activeNotesModal.chapter
+                )
+              : Boolean(
+                  completedByBook
+                    .get(activeNotesModal.bookName)
+                    ?.has(activeNotesModal.chapter)
+                )
+          }
           savingRead={
             savingChapterKey ===
             chapterKey(activeNotesModal.bookName, activeNotesModal.chapter)
