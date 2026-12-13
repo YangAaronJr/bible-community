@@ -28,7 +28,6 @@ import {
   computePlanProgress,
   groupPlanProgressByKey,
   makePlanKey,
-  planContainsChapter,
   resolveReaderCompletionStatus,
   shouldRecordPlanCompletion,
 } from "@/lib/plans/plan-lifecycle";
@@ -188,8 +187,7 @@ export default function JourneyPage() {
     return map;
   }, [progress]);
 
-  const activePlanInfo = useMemo(() => {
-    if (planResting) return null;
+  const currentPlanInfo = useMemo(() => {
     if (activeSchedule) {
       const slots = Array.isArray(activeSchedule.schedule_items)
         ? (activeSchedule.schedule_items as CustomScheduleSlot[])
@@ -208,29 +206,49 @@ export default function JourneyPage() {
       title: preset.title,
       sequence: preset.sequence,
     };
-  }, [activeSchedule, planResting, selectedPresetId]);
+  }, [activeSchedule, selectedPresetId]);
+
+  const plannedChapterKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const ch of currentPlanInfo.sequence) {
+      keys.add(chapterKey(ch.book, ch.chapter));
+    }
+    return keys;
+  }, [currentPlanInfo]);
+
+  const planCompletedByBook = useMemo(() => {
+    const map = new Map<string, Set<number>>();
+    const planKeys =
+      planProgressByKey.get(currentPlanInfo.planKey) ?? new Set<string>();
+    for (const ch of currentPlanInfo.sequence) {
+      const k = chapterKey(ch.book, ch.chapter);
+      if (!planKeys.has(k)) continue;
+      if (!map.has(ch.book)) {
+        map.set(ch.book, new Set());
+      }
+      map.get(ch.book)!.add(ch.chapter);
+    }
+    return map;
+  }, [currentPlanInfo, planProgressByKey]);
 
   const isChapterReadForToggle = useCallback(
     (book: string, chapter: number): boolean => {
       const key = chapterKey(book, chapter);
       const hasLifetimeRead = Boolean(completedByBook.get(book)?.has(chapter));
-      if (
-        activePlanInfo &&
-        planContainsChapter(activePlanInfo.sequence, book, chapter)
-      ) {
+      if (plannedChapterKeys.has(key)) {
         const completedSet =
-          planProgressByKey.get(activePlanInfo.planKey) ?? new Set<string>();
+          planProgressByKey.get(currentPlanInfo.planKey) ?? new Set<string>();
         return resolveReaderCompletionStatus({
           hasLifetimeRead,
-          matchingActivePlanKeys: [activePlanInfo.planKey],
+          matchingActivePlanKeys: [currentPlanInfo.planKey],
           completedActivePlanKeys: completedSet.has(key)
-            ? new Set([activePlanInfo.planKey])
+            ? new Set([currentPlanInfo.planKey])
             : new Set(),
         });
       }
       return hasLifetimeRead;
     },
-    [activePlanInfo, completedByBook, planProgressByKey]
+    [completedByBook, currentPlanInfo.planKey, planProgressByKey, plannedChapterKeys]
   );
 
   const handleToggleChapterRead = useCallback(
@@ -238,66 +256,44 @@ export default function JourneyPage() {
       if (!userId) return;
       const key = chapterKey(book, chapter);
       if (savingChapterKey === key) return;
+      if (!plannedChapterKeys.has(key)) return;
 
-      const chapterInActivePlan = Boolean(
-        activePlanInfo &&
-          planContainsChapter(activePlanInfo.sequence, book, chapter)
-      );
       const currentlyRead = isChapterReadForToggle(book, chapter);
       setSavingChapterKey(key);
 
       try {
         const supabase = createClient();
         if (currentlyRead) {
-          if (chapterInActivePlan && activePlanInfo) {
-            // Only unmark per-plan progress so lifetime Journey history is preserved
-            const { error: pcpError } = await supabase
-              .from("plan_chapter_progress")
-              .delete()
-              .eq("user_id", userId)
-              .eq("plan_key", activePlanInfo.planKey)
-              .eq("book", book)
-              .eq("chapter", chapter);
+          // Only unmark per-plan progress so lifetime Journey history is preserved
+          const { error: pcpError } = await supabase
+            .from("plan_chapter_progress")
+            .delete()
+            .eq("user_id", userId)
+            .eq("plan_key", currentPlanInfo.planKey)
+            .eq("book", book)
+            .eq("chapter", chapter);
 
-            if (!pcpError) {
-              const targetKey = activePlanInfo.planKey;
-              setPlanProgressByKey((prev) => {
-                const next = new Map(prev);
-                const cur = next.get(targetKey);
-                if (cur) {
-                  const copy = new Set(cur);
-                  copy.delete(key);
-                  next.set(targetKey, copy);
-                }
-                return next;
-              });
-            }
-          } else {
-            const { error: rpError } = await supabase
-              .from("reading_progress")
-              .delete()
-              .eq("user_id", userId)
-              .eq("book", book)
-              .eq("chapter", chapter);
-
-            if (!rpError) {
-              setProgress((prev) =>
-                prev.filter(
-                  (row) => !(row.book === book && row.chapter === chapter)
-                )
-              );
-            }
+          if (!pcpError) {
+            const targetKey = currentPlanInfo.planKey;
+            setPlanProgressByKey((prev) => {
+              const next = new Map(prev);
+              const cur = next.get(targetKey);
+              if (cur) {
+                const copy = new Set(cur);
+                copy.delete(key);
+                next.set(targetKey, copy);
+              }
+              return next;
+            });
           }
         } else {
           const nowIso = new Date().toISOString();
           const priorSet =
-            activePlanInfo
-              ? (planProgressByKey.get(activePlanInfo.planKey) ??
-                new Set<string>())
-              : new Set<string>();
-          const wasComplete = activePlanInfo
-            ? computePlanProgress(activePlanInfo.sequence, priorSet).isComplete
-            : false;
+            planProgressByKey.get(currentPlanInfo.planKey) ?? new Set<string>();
+          const wasComplete = computePlanProgress(
+            currentPlanInfo.sequence,
+            priorSet
+          ).isComplete;
 
           const [rpRes, pcpRes] = await Promise.all([
             supabase.from("reading_progress").upsert(
@@ -310,18 +306,16 @@ export default function JourneyPage() {
               },
               { onConflict: "user_id,book,chapter" }
             ),
-            chapterInActivePlan && activePlanInfo
-              ? supabase.from("plan_chapter_progress").upsert(
-                  {
-                    user_id: userId,
-                    plan_key: activePlanInfo.planKey,
-                    book,
-                    chapter,
-                    completed_at: nowIso,
-                  },
-                  { onConflict: "user_id,plan_key,book,chapter" }
-                )
-              : Promise.resolve({ error: null }),
+            supabase.from("plan_chapter_progress").upsert(
+              {
+                user_id: userId,
+                plan_key: currentPlanInfo.planKey,
+                book,
+                chapter,
+                completed_at: nowIso,
+              },
+              { onConflict: "user_id,plan_key,book,chapter" }
+            ),
           ]);
 
           if (!rpRes.error && !pcpRes.error) {
@@ -335,60 +329,58 @@ export default function JourneyPage() {
               }
               return [...prev, { book, chapter }];
             });
-            if (chapterInActivePlan && activePlanInfo) {
-              const targetKey = activePlanInfo.planKey;
-              setPlanProgressByKey((prev) => {
-                const next = new Map(prev);
-                const copy = new Set(next.get(targetKey) ?? []);
-                copy.add(key);
-                next.set(targetKey, copy);
-                return next;
-              });
+            const targetKey = currentPlanInfo.planKey;
+            setPlanProgressByKey((prev) => {
+              const next = new Map(prev);
+              const copy = new Set(next.get(targetKey) ?? []);
+              copy.add(key);
+              next.set(targetKey, copy);
+              return next;
+            });
 
-              if (!wasComplete) {
-                const nextSet = new Set(priorSet);
-                nextSet.add(key);
+            if (!wasComplete) {
+              const nextSet = new Set(priorSet);
+              nextSet.add(key);
+              if (
+                computePlanProgress(currentPlanInfo.sequence, nextSet)
+                  .isComplete
+              ) {
+                const [{ data: latestComp }, { data: planRows }] =
+                  await Promise.all([
+                    supabase
+                      .from("plan_completions")
+                      .select("completed_at")
+                      .eq("user_id", userId)
+                      .eq("plan_key", currentPlanInfo.planKey)
+                      .order("completed_at", { ascending: false })
+                      .limit(1)
+                      .maybeSingle(),
+                    supabase
+                      .from("plan_chapter_progress")
+                      .select("book, chapter, completed_at")
+                      .eq("user_id", userId)
+                      .eq("plan_key", currentPlanInfo.planKey)
+                      .order("completed_at", { ascending: true })
+                      .limit(2),
+                  ]);
+
+                const earliestOther = (planRows || []).find(
+                  (r) => !(r.book === book && r.chapter === chapter)
+                )?.completed_at;
+
                 if (
-                  computePlanProgress(activePlanInfo.sequence, nextSet)
-                    .isComplete
+                  shouldRecordPlanCompletion({
+                    latestCompletionAt: latestComp?.completed_at,
+                    earliestOtherChapterAt: earliestOther,
+                  })
                 ) {
-                  const [{ data: latestComp }, { data: planRows }] =
-                    await Promise.all([
-                      supabase
-                        .from("plan_completions")
-                        .select("completed_at")
-                        .eq("user_id", userId)
-                        .eq("plan_key", activePlanInfo.planKey)
-                        .order("completed_at", { ascending: false })
-                        .limit(1)
-                        .maybeSingle(),
-                      supabase
-                        .from("plan_chapter_progress")
-                        .select("book, chapter, completed_at")
-                        .eq("user_id", userId)
-                        .eq("plan_key", activePlanInfo.planKey)
-                        .order("completed_at", { ascending: true })
-                        .limit(2),
-                    ]);
-
-                  const earliestOther = (planRows || []).find(
-                    (r) => !(r.book === book && r.chapter === chapter)
-                  )?.completed_at;
-
-                  if (
-                    shouldRecordPlanCompletion({
-                      latestCompletionAt: latestComp?.completed_at,
-                      earliestOtherChapterAt: earliestOther,
-                    })
-                  ) {
-                    await supabase.from("plan_completions").insert({
-                      user_id: userId,
-                      plan_key: activePlanInfo.planKey,
-                      plan_title: activePlanInfo.title,
-                      total_chapters: activePlanInfo.sequence.length,
-                      completed_at: nowIso,
-                    });
-                  }
+                  await supabase.from("plan_completions").insert({
+                    user_id: userId,
+                    plan_key: currentPlanInfo.planKey,
+                    plan_title: currentPlanInfo.title,
+                    total_chapters: currentPlanInfo.sequence.length,
+                    completed_at: nowIso,
+                  });
                 }
               }
             }
@@ -399,9 +391,10 @@ export default function JourneyPage() {
       }
     },
     [
-      activePlanInfo,
+      currentPlanInfo,
       isChapterReadForToggle,
       planProgressByKey,
+      plannedChapterKeys,
       savingChapterKey,
       userId,
     ]
@@ -467,31 +460,6 @@ export default function JourneyPage() {
     }
     return keys;
   }, [activeSchedule, planProgressByKey, planResting, selectedPresetId]);
-
-  const plannedChapterKeys = useMemo(() => {
-    const keys = new Set<string>();
-    if (planResting) return keys;
-    if (activeSchedule) {
-      const slots = Array.isArray(activeSchedule.schedule_items)
-        ? (activeSchedule.schedule_items as CustomScheduleSlot[])
-        : [];
-      for (const slot of slots) {
-        const seq = resolveTrackSequence(slot.track);
-        for (const ch of seq) {
-          keys.add(chapterKey(ch.book, ch.chapter));
-        }
-      }
-      return keys;
-    }
-
-    const preset =
-      READING_PLAN_PRESETS.find((p) => p.id === selectedPresetId) ||
-      READING_PLAN_PRESETS[0];
-    for (const ch of preset.sequence) {
-      keys.add(chapterKey(ch.book, ch.chapter));
-    }
-    return keys;
-  }, [activeSchedule, planResting, selectedPresetId]);
 
   const savedCount = useMemo(
     () =>
@@ -626,7 +594,7 @@ export default function JourneyPage() {
           </>
         ) : activeTab === "trail" ? (
           <WaystoneTrail
-            completedByBook={completedByBook}
+            completedByBook={planCompletedByBook}
             isChapterRead={isChapterReadForToggle}
             notesByBookChapter={notesByBookChapter}
             todayChapterKeys={todayChapterKeys}
