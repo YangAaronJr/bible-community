@@ -64,6 +64,7 @@ describe("bible-api", () => {
       }
       expect(getTranslationMeta("NET").helloaoId).toBe("eng_net");
       expect(getTranslationMeta("BSB").hasAudio).toBe(true);
+      expect(getTranslationMeta("KJV").hasAudio).toBe(true);
     });
   });
 

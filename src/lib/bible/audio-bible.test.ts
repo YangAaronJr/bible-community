@@ -65,6 +65,7 @@ describe("audio-bible helpers", () => {
   it("cycles playback rates and formats unknown narrator names", () => {
     expect(getNextPlaybackRate(1)).toBe(1.25);
     expect(getNextPlaybackRate(2)).toBe(0.75);
+    expect(getNarratorDisplayName("wordproject")).toBe("WordProject");
     expect(getNarratorDisplayName("sarah")).toBe("Sarah");
   });
 });
