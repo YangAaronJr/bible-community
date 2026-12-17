@@ -45,6 +45,7 @@ interface PlayChapterArgs {
   chapter: number;
   translation: BibleTranslationId;
   narratorKey?: string;
+  autoPlay?: boolean;
 }
 
 interface AudioBibleContextValue {
@@ -207,6 +208,14 @@ export default function AudioBibleProvider({
             detail: { book: nextTrack.book, chapter: nextTrack.chapter },
           })
         );
+      }
+
+      if (args.autoPlay === false) {
+        if (reqId === requestIdRef.current) {
+          setIsPlaying(false);
+          setIsLoading(false);
+        }
+        return;
       }
 
       try {

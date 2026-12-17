@@ -109,6 +109,7 @@ export const BIBLE_TRANSLATIONS: BibleTranslationMeta[] = [
     licenseLabel: "Public Domain",
     attributionText: "King James Version (KJV) · Public Domain",
     sourceUrl: "https://ebible.org/Scriptures/details.php?id=eng-kjv2006",
+    hasAudio: true,
   },
   {
     id: "ASV",

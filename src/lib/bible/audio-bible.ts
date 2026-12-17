@@ -13,6 +13,7 @@ const NARRATOR_DISPLAY_NAMES: Record<string, string> = {
   hays: "Barry Hays",
   souer: "Bob Souer",
   david: "David",
+  wordproject: "WordProject",
 };
 
 export interface ResolvedAudioTrack {

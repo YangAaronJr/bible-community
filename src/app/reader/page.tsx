@@ -189,17 +189,6 @@ function ReaderContent() {
     };
   }, []);
 
-  const handleTranslationChange = (next: BibleTranslationId) => {
-    setTranslation(next);
-    const meta = BIBLE_TRANSLATIONS.find((t) => t.id === next);
-    if (meta) setTranslationName(meta.name);
-    try {
-      localStorage.setItem(TRANSLATION_STORAGE_KEY, next);
-    } catch {
-      // Ignore storage write errors
-    }
-  };
-
   // User, Circles, Notes, Highlights & Bookmarks
   const [userId, setUserId] = useState<string | null>(null);
   const [circles, setCircles] = useState<CircleSummary[]>([]);
@@ -250,8 +239,40 @@ function ReaderContent() {
     togglePlayPause: toggleAudioPlayPause,
     setMiniPlayerSuppressed,
   } = useAudioBible();
+  const expectedAudioTranslationId: BibleTranslationId =
+    getTranslationMeta(translation).hasAudio ? translation : "BSB";
   const isCurrentChapterAudio =
-    audioTrack?.book === book && audioTrack?.chapter === chapter;
+    audioTrack?.book === book &&
+    audioTrack?.chapter === chapter &&
+    audioTrack?.audioTranslationId === expectedAudioTranslationId;
+
+  const handleTranslationChange = (next: BibleTranslationId) => {
+    setTranslation(next);
+    const meta = getTranslationMeta(next);
+    setTranslationName(meta.name);
+    try {
+      localStorage.setItem(TRANSLATION_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage write errors
+    }
+
+    // If audio is currently open on this chapter and the target audio translation changed
+    // (e.g. BSB <-> KJV), seamlessly switch the Audio Bible track to match.
+    const nextAudioId: BibleTranslationId = meta.hasAudio ? meta.id : "BSB";
+    if (
+      audioTrack &&
+      audioTrack.book === book &&
+      audioTrack.chapter === chapter &&
+      audioTrack.audioTranslationId !== nextAudioId
+    ) {
+      void playAudioChapter({
+        book,
+        chapter,
+        translation: next,
+        autoPlay: audioIsPlaying,
+      });
+    }
+  };
 
   useEffect(() => {
     setMiniPlayerSuppressed(selectedVerseNumbers.length > 0);
@@ -1132,7 +1153,9 @@ function ReaderContent() {
           title={
             isCurrentChapterAudio && audioIsPlaying
               ? "Pause Audio Bible"
-              : "Listen to Audio Bible (BSB)"
+              : `Listen to Audio Bible (${
+                  getTranslationMeta(translation).hasAudio ? translation : "BSB"
+                })`
           }
           className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
             isCurrentChapterAudio && audioIsPlaying
