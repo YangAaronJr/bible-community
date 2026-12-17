@@ -311,7 +311,7 @@ export default function PlansPage() {
     target: PlanSwitchTarget,
     mode: "keep" | "fresh"
   ) {
-    if (!userId) return;
+    if (!userId || switchingPlan) return;
     setSwitchingPlan(true);
     if (target.kind === "new-custom" && target.circleId) {
       setSyncingCircleId(target.circleId);
@@ -325,7 +325,7 @@ export default function PlansPage() {
         safeSetStorageItem("selected_reading_plan", target.presetId);
 
         const targetPlanKey = makePlanKey("preset", target.presetId);
-        const ops: PromiseLike<unknown>[] = [
+        const ops: PromiseLike<{ error: unknown }>[] = [
           supabase
             .from("profiles")
             .update({ active_plan_id: target.presetId, plan_resting: false })
@@ -356,12 +356,20 @@ export default function PlansPage() {
             ops.push(
               supabase
                 .from("plan_chapter_progress")
-                .upsert(rows, { onConflict: "user_id,plan_key,book,chapter" })
+                .upsert(rows, {
+                  onConflict: "user_id,plan_key,book,chapter",
+                  ignoreDuplicates: true,
+                })
             );
           }
         }
 
-        await Promise.all(ops);
+        const results = await Promise.all(ops);
+        if (results.some((r) => r.error)) {
+          await loadPlans();
+          showToast("Could not switch plans. Please try again.");
+          return;
+        }
         await loadPlans();
         showToast(target.toastMessage ?? "Reading plan updated.");
         return;
@@ -387,7 +395,7 @@ export default function PlansPage() {
         }
 
         const targetPlanKey = makePlanKey("custom", target.scheduleId);
-        const ops: PromiseLike<unknown>[] = [
+        const ops: PromiseLike<{ error: unknown }>[] = [
           supabase
             .from("profiles")
             .update({ plan_resting: false })
@@ -414,12 +422,20 @@ export default function PlansPage() {
             ops.push(
               supabase
                 .from("plan_chapter_progress")
-                .upsert(rows, { onConflict: "user_id,plan_key,book,chapter" })
+                .upsert(rows, {
+                  onConflict: "user_id,plan_key,book,chapter",
+                  ignoreDuplicates: true,
+                })
             );
           }
         }
 
-        await Promise.all(ops);
+        const results = await Promise.all(ops);
+        if (results.some((r) => r.error)) {
+          await loadPlans();
+          showToast("Could not finish switching plans. Please try again.");
+          return;
+        }
         await loadPlans();
         showToast("Reading plan switched.");
         return;
@@ -607,8 +623,10 @@ export default function PlansPage() {
     });
   }
 
+  const restDayBusyRef = useRef(false);
+
   async function handleToggleActiveRestDay(day: number) {
-    if (!activeCustom) return;
+    if (!activeCustom || restDayBusyRef.current) return;
     const prevRest = activeCustom.rest_days;
     const isRemoving = prevRest.includes(day);
     if (!isRemoving && prevRest.length >= 6) {
@@ -619,23 +637,28 @@ export default function PlansPage() {
       ? prevRest.filter((d) => d !== day)
       : [...prevRest, day];
 
+    restDayBusyRef.current = true;
     setCustomSchedules((prev) =>
       prev.map((s) =>
         s.id === activeCustom.id ? { ...s, rest_days: nextRest } : s
       )
     );
-    const supabase = createClient();
-    const { error } = await supabase
-      .from("custom_schedules")
-      .update({ rest_days: nextRest })
-      .eq("id", activeCustom.id);
-    if (error) {
-      setCustomSchedules((prev) =>
-        prev.map((s) =>
-          s.id === activeCustom.id ? { ...s, rest_days: prevRest } : s
-        )
-      );
-      showToast("Could not update rest days. Please try again.");
+    try {
+      const supabase = createClient();
+      const { error } = await supabase
+        .from("custom_schedules")
+        .update({ rest_days: nextRest })
+        .eq("id", activeCustom.id);
+      if (error) {
+        setCustomSchedules((prev) =>
+          prev.map((s) =>
+            s.id === activeCustom.id ? { ...s, rest_days: prevRest } : s
+          )
+        );
+        showToast("Could not update rest days. Please try again.");
+      }
+    } finally {
+      restDayBusyRef.current = false;
     }
   }
 
@@ -973,8 +996,9 @@ export default function PlansPage() {
                       ) : (
                         <button
                           type="button"
+                          disabled={switchingPlan}
                           onClick={() => handleActivateSchedule(sched)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs font-medium transition-colors cursor-pointer shrink-0"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer shrink-0"
                         >
                           <RefreshCw className="w-3 h-3" />
                           <span>Use Plan</span>
@@ -1056,8 +1080,9 @@ export default function PlansPage() {
                     ) : (
                       <button
                         type="button"
+                        disabled={switchingPlan}
                         onClick={() => selectPresetPlan(preset.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs font-medium transition-colors cursor-pointer shrink-0"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] disabled:opacity-50 text-white text-xs font-medium transition-colors cursor-pointer shrink-0"
                       >
                         <RefreshCw className="w-3 h-3" />
                         <span>Use Plan</span>
