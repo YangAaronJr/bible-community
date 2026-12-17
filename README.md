@@ -56,7 +56,7 @@ Most modern reading apps optimize for engagement using resetting streaks, timers
 | Area | Capabilities |
 | --- | --- |
 | **Daily Home Snapshot** | Combined Personal + Circle daily reading carousel, circular plan progress ring, one-tap Physical Bible checkoff, plan completion/resting cards, and a real-time updates feed. |
-| **Scripture Reader** | Distraction-free reading in **BSB**, **WEB**, **KJV**, and **ASV** (HelloAO API with `bible-api.com` fallback), multi-verse selection tray, color highlights, bookmarks, copy/share, pinch-to-zoom text sizing, and verse-anchored reflections (`private`, `friends`, `circles`, or `friends_and_circles`). |
+| **Scripture Reader** | Distraction-free reading across **9 open-licensed translations** (**BSB**, **WEB**, **NET**, **FBV**, **LEB**, **LSV**, **KJV**, **ASV**, **YLT**) via HelloAO with `bible-api.com` fallback, persistent IndexedDB offline caching + attribution, persistent **Audio Bible Player** (BSB narrators, `0.75x`–`2x` speed, auto-advance & Media Session controls), multi-verse selection tray, color highlights, bookmarks, copy/share, pinch-to-zoom text sizing, and verse-anchored reflections (`private`, `friends`, `circles`, or `friends_and_circles`). |
 | **Reading Plan Lifecycle** | Preset plans (*New Testament in 90 Days*, *Gospels + Psalms*), custom book/pace builders, Sabbath rest days, per-plan progress tracking (`plan_chapter_progress`), restart/rest states, optional seeding from lifetime history, and completed plan archives. |
 | **Private Journey** | Strictly private cumulative stats, a 66-book **Waystone Trail**, inline chapter notes, searchable Notes view, and Saved highlights/bookmarks tab. |
 | **Small-Group Circles** | Invite-only groups (max 12) with Circle Home dashboard, **Next Gathering** card (RSVP + RFC 5545 `.ics` calendar export), real-time Group Chat with threaded replies, Prayer Board with timeline updates, collaborative TipTap Docs with conflict resolution, and handwritten notebook photo OCR (`tesseract.js`). |
@@ -235,7 +235,7 @@ We use a **`staging` → `main`** Pull Request workflow (see [`CONTRIBUTING.md`]
 
 See [`CHANGELOG.md`](./CHANGELOG.md) for released changes (all future releases follow [Semantic Versioning](https://semver.org/)), and [GitHub Issues](https://github.com/YangAaronJr/bible-community/issues) for active roadmap items:
 
-- **Reader Enhancements:** Audio Bible Player (`#29`), Bible Keyword Search (`#113`), Additional Bible Versions (`#129`), Offline Scripture Caching (`#103`)
+- **Reader Enhancements:** Bible Keyword Search (`#113`), Self-Hosted Bible Data & Offline Packaging (`#103`)
 - **Fellowship & Planning:** Full In-App Calendar View (`#156`), Improved Notebook OCR (`#87`)
 - **Mobile & Production Hardening:** Capacitor / Expo Mobile Packaging (`#101`), Native Push APNs/FCM (`#102`), Server-Only Push Service-Role Hardening (`#173`), Rate Limiting & E2E CI (`#107`), App Store Compliance (`#104`, `#105`, `#106`)
 

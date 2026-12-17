@@ -18,3 +18,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - **`backend` (Backend & Non-UI Tests):** Owns `supabase/migrations/*`, `src/lib/*`, `src/app/api/*`, `src/proxy.ts`, `src/app/auth/callback/route.ts`, `public/sw.js`, and non-UI unit/route tests (`**/*.test.ts` + test runner config). Does not edit UI components, pages, `globals.css`, or `layout.tsx`.
 - **`gui` (GUI & Design):** Owns `src/app/globals.css`, `src/app/layout.tsx`, `src/components/**`, and `src/app/**/page.tsx`. Maintains a cohesive Charlie-inspired minimalist warm paper/sage aesthetic across light and `.dark` modes. Does not edit migrations, `src/lib/*`, API routes, `sw.js`, or test files.
 - **`reviewer` (Code Reviewer & Browser QA — Read-Only):** Verifies diffs, RLS/type alignment, tests, `npm run lint`, `npm run build`, and live Light/Dark + mobile (`390×844`) browser behavior without directly editing source files.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

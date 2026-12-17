@@ -11,6 +11,22 @@ and all releases adhere to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.3.0] — 2026-12-17
+
+### Added
+- **Persistent Audio Bible Player (`#29`):** Added a persistent Audio Bible engine (`AudioBibleProvider` in `layout.tsx`) with a warm-minimalist floating mini-player (`AudioBibleMiniPlayer`), HelloAO BSB narrator switching (*Barry Hays*, *Bob Souer*, *David*), playback speed controls (`0.75x`–`2x`), scrub bar, `-15s`/`+15s` skip, chapter auto-advance synced with `/reader`, and Media Session API OS lock-screen/Bluetooth controls (`#195`).
+- **Offline Scripture Caching & Attribution (`#103`):** Added persistent IndexedDB chapter caching (`src/lib/bible/chapter-cache.ts`) with `sessionStorage`/memory fallback, offline cache counter & clear control in `ReaderSelectorSheet`, quiet next-chapter prefetching, offline-friendly error messaging, and official license/attribution footers in `/reader` (`#194`).
+- **5 New Open-Licensed Bible Versions (`#129`):** Expanded the Reader from 4 to 9 full 66-book translations via HelloAO — added **NET**, **FBV**, **LEB**, **LSV**, and **YLT** alongside **BSB**, **WEB**, **KJV**, and **ASV**, grouped cleanly under *Modern Readable*, *Literal Study*, and *Classic* (`#194`).
+
+### Changed
+- **Shared `<Avatar />` Component (`#68`):** Extracted reusable `src/components/ui/Avatar.tsx` and replaced duplicated avatar rendering across `ChatThread`, `CircleWorkspace`, `SocialHub`, `MemberProfileView`, `settings/page`, and `CircleSettingsView` (`#196`).
+- **Dependencies & Dependabot Groups:** Upgraded Next.js (`16.5.1`), React/React DOM (`19.3.1`), and TipTap (`3.35.2`) together and added package groups (`nextjs`, `react`, `tiptap`, `supabase`, `tailwindcss`) in `.github/dependabot.yml` (`#193`).
+
+### Fixed
+- **Audio Mini-Player Bottom Offset:** Elevated `AudioBibleMiniPlayer` (`bottom-[5.75rem]`) and `/reader` plan completion pill (`bottom-[14.25rem]`) cleanly above the persistent Primary Bottom Navigation across mobile (`390×844`) and tablet/desktop viewports.
+
+---
+
 ## [1.2.0] — 2026-12-12
 
 ### Added
@@ -48,7 +64,8 @@ and all releases adhere to [Semantic Versioning](https://semver.org/).
 ### Added
 - Initial release of **Bible Community (Selah)**: distraction-free Scripture Reader (BSB, WEB, KJV, ASV), preset & custom reading plans with Sabbath rest days, private Journey & milestones, invite-only Circles (max 12) with Realtime group chat, threaded replies, Prayer Board, collaborative TipTap Docs, handwritten notebook photo OCR (`tesseract.js`), 1-on-1 Friend DMs, Gentle Rings with Web Push notifications, Onboarding wizard, and Light/Dark warm paper themes.
 
-[Unreleased]: https://github.com/YangAaronJr/bible-community/compare/v1.2.0...staging
+[Unreleased]: https://github.com/YangAaronJr/bible-community/compare/v1.3.0...staging
+[1.3.0]: https://github.com/YangAaronJr/bible-community/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/YangAaronJr/bible-community/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/YangAaronJr/bible-community/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/YangAaronJr/bible-community/releases/tag/v1.0.0

@@ -1028,7 +1028,7 @@ function ReaderContent() {
   return (
     <main
       className={`flex-1 max-w-xl w-full mx-auto px-4 pt-3 space-y-4 ${
-        audioTrack ? "pb-56 sm:pb-48" : "pb-36"
+        audioTrack ? "pb-64" : "pb-36"
       }`}
     >
       <div className="flex items-center justify-end">
@@ -1376,7 +1376,7 @@ function ReaderContent() {
         /* Centered Floating Bottom Bar (Mark Read in Plan) */
         <div
           className={`fixed inset-x-0 z-20 px-4 flex justify-center pointer-events-none transition-all ${
-            audioTrack ? "bottom-[13.25rem] sm:bottom-[9.5rem]" : "bottom-20"
+            audioTrack ? "bottom-[14.25rem]" : "bottom-20"
           }`}
         >
           <div className="pointer-events-auto inline-flex items-center gap-2 bg-[#FAF9F6]/95 backdrop-blur-md border border-[#E6E1D6] rounded-full p-1.5 shadow-lg">
