@@ -195,29 +195,35 @@ export default function VerseNotesDrawer({
 
       if (insertError) throw insertError;
 
+      let failedCrossPosts = 0;
       if (shareWithCircles && alsoShareToFeed && targetIds.length > 0) {
         const refLabel =
           endVerse > verse
             ? `${book} ${chapter}:${verse}-${endVerse}`
             : `${book} ${chapter}:${verse}`;
         const chatBody = `📖 Reflection on ${refLabel}:\n"${resolvedVerseText}"\n\n${trimmed}`;
-        await Promise.all(
-          targetIds.map((cid) =>
-            supabase.from("messages").insert({
+        const postResults = await Promise.all(
+          targetIds.map(async (cid) => {
+            const { error: msgErr } = await supabase.from("messages").insert({
               circle_id: cid,
               sender_id: currentUserId,
               recipient_id: null,
               parent_id: null,
               content: chatBody,
-            })
-          )
+            });
+            return { cid, ok: !msgErr };
+          })
         );
-        for (const cid of targetIds) {
-          triggerEventPush({
-            eventType: "circle_message",
-            circleId: cid,
-            preview: chatBody,
-          });
+        for (const res of postResults) {
+          if (res.ok) {
+            triggerEventPush({
+              eventType: "circle_message",
+              circleId: res.cid,
+              preview: chatBody,
+            });
+          } else {
+            failedCrossPosts += 1;
+          }
         }
       }
 
@@ -234,12 +240,23 @@ export default function VerseNotesDrawer({
               : circleNamesLabel;
 
       setContent("");
-      setSavedToast(`Reflection saved to ${destLabel}`);
+      setSavedToast(
+        failedCrossPosts > 0
+          ? `Reflection saved to ${destLabel}, but ${failedCrossPosts} Circle chat post${failedCrossPosts === 1 ? "" : "s"} could not be delivered.`
+          : `Reflection saved to ${destLabel}`
+      );
       onNoteChanged();
     } catch (err: unknown) {
-      setError(
-        err instanceof Error ? err.message : "Could not save reflection."
-      );
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === "object" &&
+              err !== null &&
+              "message" in err &&
+              typeof (err as { message?: unknown }).message === "string"
+            ? (err as { message: string }).message
+            : "Could not save reflection.";
+      setError(msg);
     } finally {
       setSubmitting(false);
     }

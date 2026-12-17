@@ -55,10 +55,22 @@ export default function ThreadDrawer({
 
   useEffect(() => {
     const raw = rootMessage.image_url;
-    const objectPath = extractStorageObjectPath(raw, "notebook-uploads");
-    if (!raw || !objectPath) return;
+    if (!raw) return;
 
+    const objectPath = extractStorageObjectPath(raw, "notebook-uploads");
     let cancelled = false;
+
+    if (!objectPath) {
+      Promise.resolve().then(() => {
+        if (!cancelled) {
+          setSignedImageEntry({ raw, url: null });
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const supabase = createClient();
 
     supabase.storage
