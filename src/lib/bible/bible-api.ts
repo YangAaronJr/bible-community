@@ -1,4 +1,22 @@
-export type BibleTranslationId = "BSB" | "WEB" | "KJV" | "ASV";
+import {
+  buildChapterCacheKey,
+  clearMemoryChapterCache,
+  getCachedChapter,
+  setCachedChapter,
+} from "./chapter-cache";
+
+export type BibleTranslationId =
+  | "BSB"
+  | "WEB"
+  | "NET"
+  | "LEB"
+  | "FBV"
+  | "LSV"
+  | "KJV"
+  | "ASV"
+  | "YLT";
+
+export type BibleTranslationCategory = "modern" | "literal" | "classic";
 
 export interface BibleTranslationMeta {
   id: BibleTranslationId;
@@ -6,6 +24,11 @@ export interface BibleTranslationMeta {
   name: string;
   helloaoId: string;
   bibleApiFallbackId: "web" | "kjv";
+  category: BibleTranslationCategory;
+  licenseLabel: string;
+  attributionText: string;
+  sourceUrl: string;
+  hasAudio?: boolean;
 }
 
 export const BIBLE_TRANSLATIONS: BibleTranslationMeta[] = [
@@ -15,6 +38,11 @@ export const BIBLE_TRANSLATIONS: BibleTranslationMeta[] = [
     name: "Berean Standard Bible",
     helloaoId: "BSB",
     bibleApiFallbackId: "web",
+    category: "modern",
+    licenseLabel: "Public Domain (CC0)",
+    attributionText: "Berean Standard Bible (BSB) · Public Domain",
+    sourceUrl: "https://berean.bible/",
+    hasAudio: true,
   },
   {
     id: "WEB",
@@ -22,6 +50,54 @@ export const BIBLE_TRANSLATIONS: BibleTranslationMeta[] = [
     name: "World English Bible",
     helloaoId: "ENGWEBP",
     bibleApiFallbackId: "web",
+    category: "modern",
+    licenseLabel: "Public Domain",
+    attributionText: "World English Bible (WEB) · Public Domain",
+    sourceUrl: "https://worldenglish.bible/",
+  },
+  {
+    id: "NET",
+    shortLabel: "NET",
+    name: "NET Bible",
+    helloaoId: "eng_net",
+    bibleApiFallbackId: "web",
+    category: "modern",
+    licenseLabel: "Free Use · Bible.org",
+    attributionText: "NET Bible® copyright ©1996-2017 by Biblical Studies Press, L.L.C.",
+    sourceUrl: "https://netbible.org/",
+  },
+  {
+    id: "FBV",
+    shortLabel: "FBV",
+    name: "Free Bible Version",
+    helloaoId: "eng_fbv",
+    bibleApiFallbackId: "web",
+    category: "modern",
+    licenseLabel: "CC BY-SA 4.0",
+    attributionText: "Free Bible Version (FBV) · Dr. Jonathan Gallagher · CC BY-SA 4.0",
+    sourceUrl: "https://www.freebibleversion.org/",
+  },
+  {
+    id: "LEB",
+    shortLabel: "LEB",
+    name: "Lexham English Bible",
+    helloaoId: "eng_leb",
+    bibleApiFallbackId: "web",
+    category: "literal",
+    licenseLabel: "Free Use · Faithlife",
+    attributionText: "Lexham English Bible (LEB) · Copyright 2012 Logos Bible Software",
+    sourceUrl: "https://lexhampress.com/LEB",
+  },
+  {
+    id: "LSV",
+    shortLabel: "LSV",
+    name: "Literal Standard Version",
+    helloaoId: "eng_lsv",
+    bibleApiFallbackId: "web",
+    category: "literal",
+    licenseLabel: "CC BY-SA 4.0",
+    attributionText: "Literal Standard Version (LSV) · Covenant Press · CC BY-SA 4.0",
+    sourceUrl: "https://www.lsvbible.com/",
   },
   {
     id: "KJV",
@@ -29,22 +105,54 @@ export const BIBLE_TRANSLATIONS: BibleTranslationMeta[] = [
     name: "King James Version",
     helloaoId: "eng_kjv",
     bibleApiFallbackId: "kjv",
+    category: "classic",
+    licenseLabel: "Public Domain",
+    attributionText: "King James Version (KJV) · Public Domain",
+    sourceUrl: "https://ebible.org/Scriptures/details.php?id=eng-kjv2006",
+    hasAudio: true,
   },
   {
     id: "ASV",
     shortLabel: "ASV",
-    name: "American Standard Version",
+    name: "American Standard Version (1901)",
     helloaoId: "eng_asv",
     bibleApiFallbackId: "web",
+    category: "classic",
+    licenseLabel: "Public Domain",
+    attributionText: "American Standard Version (ASV 1901) · Public Domain",
+    sourceUrl: "https://ebible.org/Scriptures/details.php?id=eng-asv",
+  },
+  {
+    id: "YLT",
+    shortLabel: "YLT",
+    name: "Young's Literal Translation",
+    helloaoId: "eng_ylt",
+    bibleApiFallbackId: "kjv",
+    category: "classic",
+    licenseLabel: "Public Domain",
+    attributionText: "Young's Literal Translation (YLT 1898) · Public Domain",
+    sourceUrl: "https://ebible.org/Scriptures/details.php?id=engylt",
   },
 ];
+
+const VALID_TRANSLATION_IDS = new Set<string>(
+  BIBLE_TRANSLATIONS.map((t) => t.id)
+);
 
 export const DEFAULT_TRANSLATION: BibleTranslationId = "BSB";
 export const TRANSLATION_STORAGE_KEY = "selah_bible_translation";
 
-export function isValidTranslation(value: string | null): value is BibleTranslationId {
+export function isValidTranslation(
+  value: string | null
+): value is BibleTranslationId {
+  return typeof value === "string" && VALID_TRANSLATION_IDS.has(value);
+}
+
+export function getTranslationMeta(
+  id: BibleTranslationId | string
+): BibleTranslationMeta {
   return (
-    value === "BSB" || value === "WEB" || value === "KJV" || value === "ASV"
+    BIBLE_TRANSLATIONS.find((t) => t.id === id) || BIBLE_TRANSLATIONS[0]
   );
 }
 
@@ -62,6 +170,7 @@ export interface BibleChapterResponse {
   text: string;
   translation_id: string;
   translation_name: string;
+  audioLinks?: Record<string, string>;
 }
 
 /**
@@ -155,6 +264,7 @@ interface HelloAoChapterPayload {
   translation?: { id?: string; shortName?: string; name?: string };
   book?: { id?: string; name?: string };
   chapter?: { number?: number; content?: HelloAoVerseItem[] };
+  thisChapterAudioLinks?: Record<string, unknown>;
 }
 
 export function extractVerseText(content: unknown[]): string {
@@ -172,27 +282,31 @@ export function extractVerseText(content: unknown[]): string {
   return parts.join(" ").replace(/\s+/g, " ").trim();
 }
 
-const memoryCache = new Map<string, BibleChapterResponse>();
-
-function buildChapterCacheKey(
-  translationId: BibleTranslationId,
-  book: string,
-  chapter: number
-): string {
-  return `bible_v3_${translationId.toLowerCase()}_${book.toLowerCase()}_${chapter}`;
+function sanitizeAudioLinks(
+  raw: Record<string, unknown> | undefined
+): Record<string, string> | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const cleaned: Record<string, string> = {};
+  for (const [narrator, url] of Object.entries(raw)) {
+    if (
+      typeof url === "string" &&
+      (url.startsWith("https://") || url.startsWith("http://"))
+    ) {
+      cleaned[narrator] = url;
+    }
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
 }
 
 function getFallbackTranslationMeta(
   fallbackId: BibleTranslationMeta["bibleApiFallbackId"]
 ): BibleTranslationMeta {
   const targetId: BibleTranslationId = fallbackId === "kjv" ? "KJV" : "WEB";
-  return (
-    BIBLE_TRANSLATIONS.find((t) => t.id === targetId) || BIBLE_TRANSLATIONS[1]
-  );
+  return getTranslationMeta(targetId);
 }
 
 export function clearChapterCache(): void {
-  memoryCache.clear();
+  clearMemoryChapterCache();
 }
 
 async function fetchFromHelloAo(
@@ -222,7 +336,11 @@ async function fetchFromHelloAo(
 
   const verses: BibleVerse[] = [];
   for (const item of content) {
-    if (item.type === "verse" && typeof item.number === "number" && Array.isArray(item.content)) {
+    if (
+      item.type === "verse" &&
+      typeof item.number === "number" &&
+      Array.isArray(item.content)
+    ) {
       const text = extractVerseText(item.content);
       if (text) {
         verses.push({
@@ -240,12 +358,15 @@ async function fetchFromHelloAo(
     throw new Error(`No verses found for ${book} ${chapter}.`);
   }
 
+  const audioLinks = sanitizeAudioLinks(payload.thisChapterAudioLinks);
+
   return {
     reference: `${book} ${chapter}`,
     verses,
     text: verses.map((v) => v.text).join(" "),
     translation_id: meta.id,
     translation_name: meta.name,
+    ...(audioLinks ? { audioLinks } : {}),
   };
 }
 
@@ -297,36 +418,21 @@ export async function fetchChapter(
   chapter: number,
   translation: BibleTranslationId = DEFAULT_TRANSLATION
 ): Promise<BibleChapterResponse> {
-  const meta =
-    BIBLE_TRANSLATIONS.find((t) => t.id === translation) ||
-    BIBLE_TRANSLATIONS[0];
+  const meta = getTranslationMeta(translation);
   const cacheKey = buildChapterCacheKey(meta.id, book, chapter);
 
-  if (memoryCache.has(cacheKey)) {
-    return memoryCache.get(cacheKey)!;
+  const cached = await getCachedChapter(cacheKey, meta.id);
+  if (cached) {
+    return cached;
   }
 
-  if (typeof window !== "undefined") {
-    try {
-      const cached = sessionStorage.getItem(cacheKey);
-      if (cached) {
-        const parsed = JSON.parse(cached) as BibleChapterResponse;
-        const matchesTranslation =
-          !parsed?.translation_id ||
-          parsed.translation_id.toUpperCase() === meta.id;
-        if (
-          parsed &&
-          matchesTranslation &&
-          Array.isArray(parsed.verses) &&
-          parsed.verses.length > 0
-        ) {
-          memoryCache.set(cacheKey, parsed);
-          return parsed;
-        }
-      }
-    } catch {
-      // Ignore storage errors
-    }
+  if (
+    typeof navigator !== "undefined" &&
+    navigator.onLine === false
+  ) {
+    throw new Error(
+      `You appear to be offline and ${book} ${chapter} (${meta.shortLabel}) hasn't been cached on this device yet.`
+    );
   }
 
   let data: BibleChapterResponse;
@@ -337,19 +443,81 @@ export async function fetchChapter(
     const fallback = await fetchFromBibleApiFallback(book, chapter, meta);
     data = fallback.data;
     // Cache fallback under the translation actually served (e.g. WEB) so
-    // transient HelloAO outages never poison BSB/ASV cache keys.
+    // transient HelloAO outages never poison BSB/ASV/NET cache keys.
     servedCacheKey = buildChapterCacheKey(fallback.servedMeta.id, book, chapter);
   }
 
-  memoryCache.set(servedCacheKey, data);
-
-  if (typeof window !== "undefined") {
-    try {
-      sessionStorage.setItem(servedCacheKey, JSON.stringify(data));
-    } catch {
-      // Ignore quota errors
-    }
-  }
+  await setCachedChapter(servedCacheKey, data);
 
   return data;
+}
+
+/**
+ * Quietly pre-fetches a chapter into the persistent offline cache without throwing.
+ */
+export async function prefetchChapter(
+  book: string,
+  chapter: number,
+  translation: BibleTranslationId = DEFAULT_TRANSLATION
+): Promise<void> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return;
+  }
+  try {
+    await fetchChapter(book, chapter, translation);
+  } catch {
+    // Best-effort prefetch
+  }
+}
+
+/**
+ * Resolves chapter audio links. Uses the requested translation's HelloAO audio
+ * when available, otherwise falls back to BSB open-licensed audio.
+ */
+export async function fetchChapterAudioLinks(
+  book: string,
+  chapter: number,
+  translation: BibleTranslationId = DEFAULT_TRANSLATION
+): Promise<{
+  audioLinks: Record<string, string>;
+  audioTranslationId: BibleTranslationId;
+} | null> {
+  const requestedMeta = getTranslationMeta(translation);
+  const targetTranslation: BibleTranslationId = requestedMeta.hasAudio
+    ? requestedMeta.id
+    : "BSB";
+
+  try {
+    const chapterData = await fetchChapter(book, chapter, targetTranslation);
+    if (
+      chapterData.audioLinks &&
+      Object.keys(chapterData.audioLinks).length > 0
+    ) {
+      return {
+        audioLinks: chapterData.audioLinks,
+        audioTranslationId: targetTranslation,
+      };
+    }
+
+    // If cached before audioLinks existed, refresh directly from HelloAO
+    const fresh = await fetchFromHelloAo(
+      book,
+      chapter,
+      getTranslationMeta(targetTranslation)
+    );
+    if (fresh.audioLinks && Object.keys(fresh.audioLinks).length > 0) {
+      await setCachedChapter(
+        buildChapterCacheKey(targetTranslation, book, chapter),
+        fresh
+      );
+      return {
+        audioLinks: fresh.audioLinks,
+        audioTranslationId: targetTranslation,
+      };
+    }
+  } catch {
+    // Graceful fallback when audio is unavailable
+  }
+
+  return null;
 }

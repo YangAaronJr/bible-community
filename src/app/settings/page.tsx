@@ -12,7 +12,8 @@ import {
   RotateCcw,
   Sun,
 } from "lucide-react";
-import Navbar, { getInitials } from "@/components/ui/Navbar";
+import Avatar from "@/components/ui/Avatar";
+import Navbar from "@/components/ui/Navbar";
 import QuietPageHeader from "@/components/ui/QuietPageHeader";
 import { extractStorageObjectPath } from "@/lib/storage/paths";
 import { createClient } from "@/lib/supabase/client";
@@ -397,18 +398,11 @@ export default function SettingsPage() {
             <section className="bg-white border border-[#E6E1D6] rounded-2xl p-5 space-y-4">
               <div className="flex items-center gap-4">
                 <label className="relative cursor-pointer group shrink-0">
-                  <div className="w-16 h-16 rounded-full overflow-hidden ring-2 ring-[#E6E1D6] group-hover:ring-[#4A6B5D] bg-[#DDE6E1] text-[#4A6B5D] flex items-center justify-center text-lg font-semibold transition-all">
-                    {avatarUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={avatarUrl}
-                        alt={displayName}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      getInitials(displayName)
-                    )}
-                  </div>
+                  <Avatar
+                    name={displayName}
+                    avatarUrl={avatarUrl}
+                    className="w-16 h-16 ring-2 ring-[#E6E1D6] group-hover:ring-[#4A6B5D] text-lg transition-all"
+                  />
                   <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-[#4A6B5D] text-white flex items-center justify-center shadow-xs">
                     {uploadingAvatar ? (
                       <Loader2 className="w-3 h-3 animate-spin" />

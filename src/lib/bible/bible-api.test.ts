@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  BIBLE_TRANSLATIONS,
   clearChapterCache,
   extractVerseText,
   fetchChapter,
+  fetchChapterAudioLinks,
+  getTranslationMeta,
   isValidTranslation,
 } from "./bible-api";
 
@@ -42,15 +45,26 @@ describe("bible-api", () => {
     vi.restoreAllMocks();
   });
 
-  describe("isValidTranslation", () => {
-    it("accepts supported translations and rejects others", () => {
-      expect(isValidTranslation("BSB")).toBe(true);
-      expect(isValidTranslation("WEB")).toBe(true);
-      expect(isValidTranslation("KJV")).toBe(true);
-      expect(isValidTranslation("ASV")).toBe(true);
+  describe("isValidTranslation & metadata", () => {
+    it("accepts all curated translations and rejects others", () => {
+      for (const id of ["BSB", "WEB", "NET", "LEB", "FBV", "LSV", "KJV", "ASV", "YLT"]) {
+        expect(isValidTranslation(id)).toBe(true);
+      }
       expect(isValidTranslation("ESV")).toBe(false);
       expect(isValidTranslation("")).toBe(false);
       expect(isValidTranslation(null)).toBe(false);
+    });
+
+    it("provides attribution and license metadata for every translation", () => {
+      expect(BIBLE_TRANSLATIONS.length).toBe(9);
+      for (const t of BIBLE_TRANSLATIONS) {
+        expect(t.attributionText.length).toBeGreaterThan(5);
+        expect(t.licenseLabel.length).toBeGreaterThan(3);
+        expect(t.sourceUrl).toMatch(/^https:\/\//);
+      }
+      expect(getTranslationMeta("NET").helloaoId).toBe("eng_net");
+      expect(getTranslationMeta("BSB").hasAudio).toBe(true);
+      expect(getTranslationMeta("KJV").hasAudio).toBe(true);
     });
   });
 
@@ -363,6 +377,51 @@ describe("bible-api", () => {
         "Unexpected response format"
       );
       expect(sessionStorageMock._store.has("bible_v3_web_jude_1")).toBe(false);
+    });
+  });
+
+  describe("audioLinks & offline handling", () => {
+    it("parses valid https audioLinks from HelloAO and ignores non-http values", async () => {
+      const fetchMock = vi.fn().mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          chapter: {
+            number: 1,
+            content: [
+              { type: "verse", number: 1, content: ["In the beginning was the Word."] },
+            ],
+          },
+          thisChapterAudioLinks: {
+            hays: "https://audio.bible.helloao.org/api/BSB/JHN/1/audio/hays.mp3",
+            invalid: "javascript:alert(1)",
+          },
+        }),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      const res = await fetchChapter("John", 1, "BSB");
+      expect(res.audioLinks).toEqual({
+        hays: "https://audio.bible.helloao.org/api/BSB/JHN/1/audio/hays.mp3",
+      });
+
+      const audio = await fetchChapterAudioLinks("John", 1, "NET");
+      expect(audio).toEqual({
+        audioLinks: {
+          hays: "https://audio.bible.helloao.org/api/BSB/JHN/1/audio/hays.mp3",
+        },
+        audioTranslationId: "BSB",
+      });
+    });
+
+    it("throws a helpful offline error when navigator.onLine is false and chapter is uncached", async () => {
+      vi.stubGlobal("navigator", { onLine: false });
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+
+      await expect(fetchChapter("Psalms", 119, "NET")).rejects.toThrow(
+        /offline/i
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 });
