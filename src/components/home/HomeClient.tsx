@@ -735,7 +735,7 @@ export default function HomeClient({
     chapter: number,
     source: DailyReadingSource
   ) {
-    if (!userId) return;
+    if (!userId || busyKey !== null) return;
     const key = chapterKey(book, chapter);
     setBusyKey(key);
     const supabase = createClient();
@@ -764,12 +764,14 @@ export default function HomeClient({
       if (isCheckedInPlan) {
         const planKeysToDelete: string[] = [];
         if (
+          source !== "circle" &&
           !planResting &&
           effectiveSequence.some((c) => chapterKey(c.book, c.chapter) === key)
         ) {
           planKeysToDelete.push(activePersonalPlanKey);
         }
         if (
+          source !== "personal" &&
           activeCirclePlanKey &&
           circleSequence.some((c) => chapterKey(c.book, c.chapter) === key)
         ) {
@@ -919,6 +921,13 @@ export default function HomeClient({
         }
 
         for (const completedPlan of newlyCompletedPlans) {
+          const planSeq =
+            completedPlan.planKey === activePersonalPlanKey
+              ? effectiveSequence
+              : circleSequence;
+          const seqKeySet = new Set(
+            planSeq.map((c) => chapterKey(c.book, c.chapter))
+          );
           const [{ data: latestComp }, { data: planRows }] = await Promise.all([
             supabase
               .from("plan_completions")
@@ -933,11 +942,12 @@ export default function HomeClient({
               .select("book, chapter, completed_at")
               .eq("user_id", userId)
               .eq("plan_key", completedPlan.planKey)
-              .order("completed_at", { ascending: true })
-              .limit(2),
+              .order("completed_at", { ascending: true }),
           ]);
           const earliestOther = (planRows || []).find(
-            (r) => !(r.book === book && r.chapter === chapter)
+            (r) =>
+              seqKeySet.has(chapterKey(r.book, r.chapter)) &&
+              !(r.book === book && r.chapter === chapter)
           )?.completed_at;
           if (
             shouldRecordPlanCompletion({
@@ -968,7 +978,7 @@ export default function HomeClient({
         ? makePlanKey("custom", activeCustomSchedule.id)
         : makePlanKey("preset", planId);
       const supabase = createClient();
-      await Promise.all([
+      const [delRes, profRes] = await Promise.all([
         supabase
           .from("plan_chapter_progress")
           .delete()
@@ -979,6 +989,7 @@ export default function HomeClient({
           .update({ plan_resting: false })
           .eq("id", userId),
       ]);
+      if (delRes.error || profRes.error) return;
       setPlanResting(false);
       setPlanProgressByKey((prev) => {
         const next = new Map(prev);
@@ -996,10 +1007,11 @@ export default function HomeClient({
     setPlanActionBusy(true);
     try {
       const supabase = createClient();
-      await supabase
+      const { error } = await supabase
         .from("profiles")
         .update({ plan_resting: true })
         .eq("id", userId);
+      if (error) return;
       setPlanResting(true);
     } finally {
       setPlanActionBusy(false);
