@@ -11,7 +11,7 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
-import { getInitials } from "@/components/ui/Navbar";
+import Avatar from "@/components/ui/Avatar";
 import {
   FellowshipRingsMark,
   OpenBookMark,
@@ -58,18 +58,14 @@ function AvatarCircle({
   editorial?: boolean;
 }) {
   return (
-    <div
-      className={`w-[56px] h-[56px] rounded-full overflow-hidden ring-1 ring-[#E6E1D6] group-hover:ring-[#4A6B5D] group-hover:scale-105 bg-[#DDE6E1] text-[#4A6B5D] flex items-center justify-center font-semibold shrink-0 select-none transition-all ${
-        editorial ? "font-editorial text-lg" : "text-sm"
+    <Avatar
+      name={name}
+      avatarUrl={avatarUrl}
+      editorial={editorial}
+      className={`w-[56px] h-[56px] ring-1 ring-[#E6E1D6] group-hover:ring-[#4A6B5D] group-hover:scale-105 transition-all ${
+        editorial ? "text-lg" : "text-sm"
       }`}
-    >
-      {avatarUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={avatarUrl} alt={name} className="w-full h-full object-cover" />
-      ) : (
-        getInitials(name)
-      )}
-    </div>
+    />
   );
 }
 
@@ -783,18 +779,11 @@ export default function SocialHub({
                           className="p-2.5 rounded-xl bg-[#FAF9F6] border border-[#E6E1D6] flex items-center justify-between gap-2"
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-9 h-9 rounded-full overflow-hidden bg-[#DDE6E1] text-[#4A6B5D] flex items-center justify-center text-xs font-semibold shrink-0">
-                              {req.avatarUrl ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={req.avatarUrl}
-                                  alt={req.displayName}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                getInitials(req.displayName)
-                              )}
-                            </div>
+                            <Avatar
+                              name={req.displayName}
+                              avatarUrl={req.avatarUrl}
+                              className="w-9 h-9 text-xs"
+                            />
                             <span className="text-xs font-semibold text-[#1F2937] truncate">
                               {req.displayName}
                             </span>
