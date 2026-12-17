@@ -56,6 +56,8 @@ interface AudioBibleContextValue {
   duration: number;
   playbackRate: AudioPlaybackRate;
   autoAdvance: boolean;
+  miniPlayerSuppressed: boolean;
+  setMiniPlayerSuppressed: (suppressed: boolean) => void;
   playChapter: (args: PlayChapterArgs) => Promise<void>;
   togglePlayPause: () => Promise<void>;
   seekTo: (seconds: number) => void;
@@ -105,6 +107,7 @@ export default function AudioBibleProvider({
     const saved = safeGetStorageItem(AUDIO_AUTO_ADVANCE_STORAGE_KEY);
     return saved !== "false";
   });
+  const [miniPlayerSuppressed, setMiniPlayerSuppressed] = useState(false);
 
   const trackRef = useRef<ActiveAudioTrack | null>(null);
   const autoAdvanceRef = useRef(autoAdvance);
@@ -338,6 +341,7 @@ export default function AudioBibleProvider({
       const audio = ensureAudioElement();
       if (!audio) return;
 
+      const reqId = ++requestIdRef.current;
       const resumePlaying = !audio.paused;
       const updatedTrack: ActiveAudioTrack = {
         ...current,
@@ -357,12 +361,16 @@ export default function AudioBibleProvider({
         audio
           .play()
           .then(() => {
-            setIsPlaying(true);
-            setIsLoading(false);
+            if (reqId === requestIdRef.current) {
+              setIsPlaying(true);
+              setIsLoading(false);
+            }
           })
           .catch(() => {
-            setIsPlaying(false);
-            setIsLoading(false);
+            if (reqId === requestIdRef.current) {
+              setIsPlaying(false);
+              setIsLoading(false);
+            }
           });
       } else {
         setIsLoading(false);
@@ -447,11 +455,30 @@ export default function AudioBibleProvider({
 
   // Sync OS lock-screen / Bluetooth controls via Media Session API
   useEffect(() => {
-    if (
-      typeof navigator === "undefined" ||
-      !("mediaSession" in navigator) ||
-      !track
-    ) {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) {
+      return;
+    }
+
+    const actions: MediaSessionAction[] = [
+      "play",
+      "pause",
+      "previoustrack",
+      "nexttrack",
+      "seekbackward",
+      "seekforward",
+      "seekto",
+    ];
+
+    if (!track) {
+      try {
+        navigator.mediaSession.metadata = null;
+        navigator.mediaSession.playbackState = "none";
+        for (const action of actions) {
+          navigator.mediaSession.setActionHandler(action, null);
+        }
+      } catch {
+        // Ignore Media Session cleanup errors on unsupported browsers
+      }
       return;
     }
 
@@ -522,6 +549,8 @@ export default function AudioBibleProvider({
         duration,
         playbackRate,
         autoAdvance,
+        miniPlayerSuppressed,
+        setMiniPlayerSuppressed,
         playChapter,
         togglePlayPause,
         seekTo,

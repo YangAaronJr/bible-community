@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { getInitials } from "@/components/ui/Navbar";
 
 export interface AvatarProps {
@@ -11,7 +12,7 @@ export interface AvatarProps {
 }
 
 /**
- * Shared circular avatar with warm sage initials fallback.
+ * Shared circular avatar with warm sage initials fallback (including on broken images).
  */
 export default function Avatar({
   name,
@@ -20,6 +21,9 @@ export default function Avatar({
   editorial = false,
   className = "",
 }: AvatarProps) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showImage = Boolean(avatarUrl && failedUrl !== avatarUrl);
+
   return (
     <div
       style={sizePx ? { width: sizePx, height: sizePx } : undefined}
@@ -27,9 +31,14 @@ export default function Avatar({
         editorial ? "font-editorial" : ""
       } ${className}`.trim()}
     >
-      {avatarUrl ? (
+      {showImage && avatarUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={avatarUrl} alt={name} className="w-full h-full object-cover" />
+        <img
+          src={avatarUrl}
+          alt={name}
+          onError={() => setFailedUrl(avatarUrl)}
+          className="w-full h-full object-cover"
+        />
       ) : (
         getInitials(name)
       )}

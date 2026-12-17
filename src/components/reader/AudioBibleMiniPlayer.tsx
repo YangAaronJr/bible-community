@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -17,6 +18,8 @@ import {
 import { formatAudioTime } from "@/lib/bible/audio-bible";
 import { useAudioBible } from "./AudioBibleProvider";
 
+const HIDDEN_AUDIO_ROUTES = ["/login", "/reset-password", "/onboarding"];
+
 export default function AudioBibleMiniPlayer() {
   const pathname = usePathname();
   const {
@@ -28,6 +31,7 @@ export default function AudioBibleMiniPlayer() {
     duration,
     playbackRate,
     autoAdvance,
+    miniPlayerSuppressed,
     togglePlayPause,
     seekTo,
     skipBy,
@@ -39,7 +43,20 @@ export default function AudioBibleMiniPlayer() {
     closePlayer,
   } = useAudioBible();
 
-  if (!track && !error) return null;
+  const isHiddenRoute = Boolean(
+    pathname &&
+      HIDDEN_AUDIO_ROUTES.some(
+        (route) => pathname === route || pathname.startsWith(`${route}/`)
+      )
+  );
+
+  useEffect(() => {
+    if (isHiddenRoute && (track || error)) {
+      closePlayer();
+    }
+  }, [isHiddenRoute, track, error, closePlayer]);
+
+  if (isHiddenRoute || miniPlayerSuppressed || (!track && !error)) return null;
 
   const isOnReader = pathname === "/reader";
   const readerHref = track
