@@ -28,7 +28,9 @@ import {
   DEFAULT_TRANSLATION,
   TRANSLATION_STORAGE_KEY,
   fetchChapter,
+  getTranslationMeta,
   isValidTranslation,
+  prefetchChapter,
   type BibleTranslationId,
   type BibleVerse,
 } from "@/lib/bible/bible-api";
@@ -292,6 +294,17 @@ function ReaderContent() {
               setServedTranslationId(translation);
             }
             setLoadingText(false);
+
+            // Quietly prefetch the next chapter into IndexedDB for instant offline navigation
+            const bIdx = BIBLE_BOOKS.findIndex((b) => b.name === book);
+            const bMeta = bIdx >= 0 ? BIBLE_BOOKS[bIdx] : null;
+            if (bMeta) {
+              if (chapter < bMeta.chapters) {
+                void prefetchChapter(book, chapter + 1, translation);
+              } else if (bIdx + 1 < BIBLE_BOOKS.length) {
+                void prefetchChapter(BIBLE_BOOKS[bIdx + 1].name, 1, translation);
+              }
+            }
           }
         })
         .catch((err: unknown) => {
@@ -1240,6 +1253,20 @@ function ReaderContent() {
                 </div>
               );
             })}
+            {/* Quiet Scripture Attribution Footer */}
+            {verses.length > 0 && (
+              <footer className="pt-5 mt-5 border-t border-[#E6E1D6]/70 flex flex-wrap items-center justify-between gap-2 font-sans text-[11px] text-[#6B7280]">
+                <span>{getTranslationMeta(servedTranslationId).attributionText}</span>
+                <a
+                  href={getTranslationMeta(servedTranslationId).sourceUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[#4A6B5D] hover:underline shrink-0"
+                >
+                  Source &amp; License
+                </a>
+              </footer>
+            )}
           </div>
         )}
       </article>
