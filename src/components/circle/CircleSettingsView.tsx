@@ -19,7 +19,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { getInitials } from "@/components/ui/Navbar";
+import Avatar from "@/components/ui/Avatar";
 import QuietPageHeader from "@/components/ui/QuietPageHeader";
 import NewPlanFlow, { type NewPlanResult } from "@/components/plans/NewPlanFlow";
 import SwitchPlanModal from "@/components/plans/SwitchPlanModal";
@@ -857,18 +857,12 @@ export default function CircleSettingsView({
       <section className="bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] rounded-2xl p-5 space-y-4">
         <div className="flex items-center gap-4">
           <label className="relative cursor-pointer group shrink-0">
-            <div className="w-16 h-16 rounded-full overflow-hidden ring-2 ring-[#E6E1D6] dark:ring-[#2E2E2B] group-hover:ring-[#4A6B5D] bg-[#DDE6E1] dark:bg-[#212B25] text-[#4A6B5D] dark:text-[#7C9A82] flex items-center justify-center font-editorial text-lg font-semibold transition-all">
-              {avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={avatarUrl}
-                  alt={circle.name}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                getInitials(circle.name)
-              )}
-            </div>
+            <Avatar
+              name={circle.name}
+              avatarUrl={avatarUrl}
+              editorial
+              className="w-16 h-16 ring-2 ring-[#E6E1D6] dark:ring-[#2E2E2B] group-hover:ring-[#4A6B5D] dark:bg-[#212B25] dark:text-[#7C9A82] text-lg transition-all"
+            />
             <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-[#4A6B5D] dark:bg-[#63826A] text-white flex items-center justify-center shadow-xs">
               {uploadingAvatar ? (
                 <Loader2 className="w-3 h-3 animate-spin" />
@@ -1179,18 +1173,11 @@ export default function CircleSettingsView({
               <div key={member.user_id} className="py-2.5 first:pt-0 last:pb-0 space-y-2">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-full overflow-hidden bg-[#DDE6E1] dark:bg-[#212B25] text-[#4A6B5D] dark:text-[#7C9A82] flex items-center justify-center text-xs font-semibold shrink-0">
-                      {member.avatar_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={member.avatar_url}
-                          alt={member.display_name}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        getInitials(member.display_name)
-                      )}
-                    </div>
+                    <Avatar
+                      name={member.display_name}
+                      avatarUrl={member.avatar_url}
+                      className="w-8 h-8 dark:bg-[#212B25] dark:text-[#7C9A82] text-xs"
+                    />
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] truncate">
                         {member.display_name}
@@ -1421,18 +1408,11 @@ export default function CircleSettingsView({
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-8 h-8 rounded-full overflow-hidden bg-[#DDE6E1] dark:bg-[#212B25] text-[#4A6B5D] dark:text-[#7C9A82] flex items-center justify-center text-xs font-semibold shrink-0">
-                              {member.avatar_url ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={member.avatar_url}
-                                  alt={member.display_name}
-                                  className="w-full h-full object-cover"
-                                />
-                              ) : (
-                                getInitials(member.display_name)
-                              )}
-                            </div>
+                            <Avatar
+                              name={member.display_name}
+                              avatarUrl={member.avatar_url}
+                              className="w-8 h-8 dark:bg-[#212B25] dark:text-[#7C9A82] text-xs"
+                            />
                             <div className="min-w-0">
                               <div className="text-xs font-semibold truncate">
                                 {member.display_name}

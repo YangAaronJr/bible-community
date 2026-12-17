@@ -14,7 +14,7 @@ import {
   UserMinus,
   UserPlus,
 } from "lucide-react";
-import { getInitials } from "@/components/ui/Navbar";
+import Avatar from "@/components/ui/Avatar";
 import QuietPageHeader, {
   ThemeSettingsCluster,
 } from "@/components/ui/QuietPageHeader";
@@ -598,18 +598,12 @@ export default function MemberProfileView({
       {/* Header */}
       <div className="flex items-center gap-4 pt-1">
         <div className="shrink-0 p-0.5 rounded-full ring-2 ring-[#4A6B5D] bg-white">
-          <div className="w-[68px] h-[68px] rounded-full overflow-hidden bg-[#DDE6E1] text-[#4A6B5D] flex items-center justify-center font-semibold text-lg select-none">
-            {profile.avatar_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={profile.avatar_url}
-                alt={profile.display_name}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              getInitials(profile.display_name)
-            )}
-          </div>
+          <Avatar
+            name={profile.display_name}
+            avatarUrl={profile.avatar_url}
+            sizePx={68}
+            className="text-lg"
+          />
         </div>
         <div className="min-w-0 space-y-0.5">
           <h1 className="font-editorial text-2xl font-semibold text-[#1F2937] truncate">

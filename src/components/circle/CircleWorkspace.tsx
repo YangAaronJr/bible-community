@@ -8,7 +8,7 @@ import {
   Loader2,
   Settings,
 } from "lucide-react";
-import { getInitials } from "@/components/ui/Navbar";
+import Avatar from "@/components/ui/Avatar";
 import QuietPageHeader, {
   ThemeSettingsCluster,
 } from "@/components/ui/QuietPageHeader";
@@ -30,21 +30,12 @@ function renderAvatar(
   sizePx: number
 ) {
   return (
-    <div
-      style={{ width: sizePx, height: sizePx }}
-      className="rounded-full overflow-hidden bg-[#DDE6E1] text-[#4A6B5D] flex items-center justify-center font-semibold text-xs shrink-0 select-none"
-    >
-      {avatarUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={avatarUrl}
-          alt={name}
-          className="w-full h-full object-cover"
-        />
-      ) : (
-        getInitials(name)
-      )}
-    </div>
+    <Avatar
+      name={name}
+      avatarUrl={avatarUrl}
+      sizePx={sizePx}
+      className="text-xs"
+    />
   );
 }
 

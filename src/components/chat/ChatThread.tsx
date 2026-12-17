@@ -17,7 +17,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { getInitials } from "@/components/ui/Navbar";
+import Avatar from "@/components/ui/Avatar";
 import { BIBLE_BOOKS } from "@/lib/plans/reading-plans";
 import { fetchChapter } from "@/lib/bible/bible-api";
 import { extractStorageObjectPath } from "@/lib/storage/paths";
@@ -146,21 +146,12 @@ export function renderChatAvatar(
 ) {
   const name = participant?.display_name || "Fellow Reader";
   return (
-    <div
-      style={{ width: sizePx, height: sizePx }}
-      className="rounded-full overflow-hidden bg-[#DDE6E1] text-[#4A6B5D] flex items-center justify-center font-semibold text-[11px] shrink-0 select-none"
-    >
-      {participant?.avatar_url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={participant.avatar_url}
-          alt={name}
-          className="w-full h-full object-cover"
-        />
-      ) : (
-        getInitials(name)
-      )}
-    </div>
+    <Avatar
+      name={name}
+      avatarUrl={participant?.avatar_url}
+      sizePx={sizePx}
+      className="text-[11px]"
+    />
   );
 }
 
