@@ -62,6 +62,9 @@ export default function FriendDmRoom({
   useEffect(() => {
     let cancelled = false;
     async function loadDmContext() {
+      setLoading(true);
+      setNotFoundReason(null);
+      setPeer(null);
       const supabase = createClient();
       let uid = initialUserId ?? null;
       if (!uid) {

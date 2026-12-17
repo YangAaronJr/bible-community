@@ -76,6 +76,9 @@ export default function CircleDocsView({
   const pendingTitleRef = useRef<{ docId: string; title: string } | null>(null);
   const conflictDocIdRef = useRef<string | null>(null);
   const accessTokenRef = useRef<string | null>(null);
+  const inFlightSaveRef = useRef<Record<string, Promise<boolean> | undefined>>(
+    {}
+  );
 
   const memberMap = new Map(members.map((m) => [m.user_id, m]));
   const activeDoc = docs.find((d) => d.id === activeDocId) || null;
@@ -90,106 +93,134 @@ export default function CircleDocsView({
 
   const flushPendingSave = useCallback(
     async (targetDocId?: string): Promise<boolean> => {
-      const pendingContent = pendingContentRef.current;
-      const pendingTitle = pendingTitleRef.current;
       const docId =
-        targetDocId ?? pendingContent?.docId ?? pendingTitle?.docId ?? null;
+        targetDocId ??
+        pendingContentRef.current?.docId ??
+        pendingTitleRef.current?.docId ??
+        null;
       if (!docId) return true;
 
-      const hasContent = pendingContent?.docId === docId;
-      const hasTitle = pendingTitle?.docId === docId;
-      if (!hasContent && !hasTitle) return true;
-
-      if (hasContent && contentSaveTimerRef.current) {
-        clearTimeout(contentSaveTimerRef.current);
-        contentSaveTimerRef.current = null;
-      }
-      if (hasTitle && titleSaveTimerRef.current) {
-        clearTimeout(titleSaveTimerRef.current);
-        titleSaveTimerRef.current = null;
+      // Serialize concurrent flushes for the same doc so two requests never
+      // race with the same expectedUpdatedAt and trigger a false self-conflict.
+      const existing = inFlightSaveRef.current[docId];
+      if (existing) {
+        const prevOk = await existing;
+        if (!prevOk) return false;
       }
 
-      const sentContent = hasContent ? pendingContent : null;
-      const sentTitle = hasTitle ? pendingTitle : null;
+      const runFlush = async (): Promise<boolean> => {
+        const pendingContent = pendingContentRef.current;
+        const pendingTitle = pendingTitleRef.current;
+        const hasContent = pendingContent?.docId === docId;
+        const hasTitle = pendingTitle?.docId === docId;
+        if (!hasContent && !hasTitle) return true;
 
-      const updatePayload: {
-        content?: string;
-        title?: string;
-        updated_by: string;
-        updated_at: string;
-      } = {
-        updated_by: currentUserId,
-        updated_at: new Date().toISOString(),
-      };
-      if (sentContent) updatePayload.content = sentContent.html;
-      if (sentTitle) updatePayload.title = sentTitle.title;
-
-      const supabase = createClient();
-      const expectedUpdatedAt = baseUpdatedAtRef.current[docId];
-      let query = supabase
-        .from("circle_docs")
-        .update(updatePayload)
-        .eq("id", docId);
-      if (expectedUpdatedAt) {
-        query = query.eq("updated_at", expectedUpdatedAt);
-      }
-
-      const { data: updatedRows, error } = await query.select(
-        "id, circle_id, title, content, updated_by, updated_at, created_at"
-      );
-
-      if (error) {
-        setSaveState("error");
-        setDocError("Could not save changes. Retry or leave without saving.");
-        return false;
-      }
-
-      if (!updatedRows || updatedRows.length === 0) {
-        const { data: latestRow } = await supabase
-          .from("circle_docs")
-          .select("id, circle_id, title, content, updated_by, updated_at, created_at")
-          .eq("id", docId)
-          .single();
-
-        if (latestRow) {
-          setConflictDoc(latestRow);
-          setSaveState("conflict");
+        if (hasContent && contentSaveTimerRef.current) {
+          clearTimeout(contentSaveTimerRef.current);
+          contentSaveTimerRef.current = null;
         }
-        return false;
-      }
+        if (hasTitle && titleSaveTimerRef.current) {
+          clearTimeout(titleSaveTimerRef.current);
+          titleSaveTimerRef.current = null;
+        }
 
-      const savedRow = updatedRows[0] as CircleDocRow;
-      baseUpdatedAtRef.current[docId] = savedRow.updated_at;
-      if (sentContent && pendingContentRef.current === sentContent) {
-        pendingContentRef.current = null;
-      }
-      if (sentTitle && pendingTitleRef.current === sentTitle) {
-        pendingTitleRef.current = null;
-      }
-      const newerContent =
-        pendingContentRef.current?.docId === docId
-          ? pendingContentRef.current.html
-          : null;
-      const newerTitle =
-        pendingTitleRef.current?.docId === docId
-          ? pendingTitleRef.current.title
-          : null;
-      setDocs((prev) =>
-        prev.map((d) =>
-          d.id === docId
-            ? {
-                ...savedRow,
-                ...(newerContent !== null ? { content: newerContent } : {}),
-                ...(newerTitle !== null ? { title: newerTitle } : {}),
-              }
-            : d
-        )
-      );
-      setConflictDoc((prev) => (prev?.id === docId ? null : prev));
-      if (newerContent === null && newerTitle === null) {
-        setSaveState("saved");
-      }
-      return true;
+        const sentContent = hasContent ? pendingContent : null;
+        const sentTitle = hasTitle ? pendingTitle : null;
+
+        const updatePayload: {
+          content?: string;
+          title?: string;
+          updated_by: string;
+          updated_at: string;
+        } = {
+          updated_by: currentUserId,
+          updated_at: new Date().toISOString(),
+        };
+        if (sentContent) updatePayload.content = sentContent.html;
+        if (sentTitle) updatePayload.title = sentTitle.title;
+
+        const supabase = createClient();
+        const expectedUpdatedAt = baseUpdatedAtRef.current[docId];
+        let query = supabase
+          .from("circle_docs")
+          .update(updatePayload)
+          .eq("id", docId);
+        if (expectedUpdatedAt) {
+          query = query.eq("updated_at", expectedUpdatedAt);
+        }
+
+        const { data: updatedRows, error } = await query.select(
+          "id, circle_id, title, content, updated_by, updated_at, created_at"
+        );
+
+        if (error) {
+          setSaveState("error");
+          setDocError("Could not save changes. Retry or leave without saving.");
+          return false;
+        }
+
+        if (!updatedRows || updatedRows.length === 0) {
+          const { data: latestRow } = await supabase
+            .from("circle_docs")
+            .select(
+              "id, circle_id, title, content, updated_by, updated_at, created_at"
+            )
+            .eq("id", docId)
+            .maybeSingle();
+
+          if (latestRow) {
+            setConflictDoc(latestRow);
+            setSaveState("conflict");
+          } else {
+            setSaveState("error");
+            setDocError(
+              "This document was deleted by another Circle member. Leave without saving to return to All Docs."
+            );
+          }
+          return false;
+        }
+
+        const savedRow = updatedRows[0] as CircleDocRow;
+        baseUpdatedAtRef.current[docId] = savedRow.updated_at;
+        if (sentContent && pendingContentRef.current === sentContent) {
+          pendingContentRef.current = null;
+        }
+        if (sentTitle && pendingTitleRef.current === sentTitle) {
+          pendingTitleRef.current = null;
+        }
+        const newerContent =
+          pendingContentRef.current?.docId === docId
+            ? pendingContentRef.current.html
+            : null;
+        const newerTitle =
+          pendingTitleRef.current?.docId === docId
+            ? pendingTitleRef.current.title
+            : null;
+        setDocs((prev) =>
+          prev.map((d) =>
+            d.id === docId
+              ? {
+                  ...savedRow,
+                  ...(newerContent !== null ? { content: newerContent } : {}),
+                  ...(newerTitle !== null ? { title: newerTitle } : {}),
+                }
+              : d
+          )
+        );
+        setConflictDoc((prev) => (prev?.id === docId ? null : prev));
+        if (newerContent === null && newerTitle === null) {
+          setSaveState("saved");
+        }
+        return true;
+      };
+
+      const promise = runFlush().finally(() => {
+        if (inFlightSaveRef.current[docId] === promise) {
+          delete inFlightSaveRef.current[docId];
+        }
+      });
+      inFlightSaveRef.current[docId] = promise;
+      return promise;
     },
     [currentUserId]
   );
@@ -379,7 +410,10 @@ export default function CircleDocsView({
 
             if (isActiveDoc && (hasPendingForDoc || isFocusedOnActive)) {
               const localHtml = editor?.getHTML() ?? "";
-              if (localHtml !== updated.content) {
+              const hasTitleConflict =
+                pendingTitleRef.current?.docId === updated.id &&
+                pendingTitleRef.current.title !== updated.title;
+              if (localHtml !== updated.content || hasTitleConflict) {
                 setConflictDoc(updated);
                 setSaveState("conflict");
                 return;

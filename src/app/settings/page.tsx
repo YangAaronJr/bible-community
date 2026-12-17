@@ -225,7 +225,8 @@ export default function SettingsPage() {
 
   async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file || !userId) return;
+    e.target.value = "";
+    if (!file || !userId || uploadingAvatar || resettingAvatar) return;
 
     setUploadingAvatar(true);
     setFeedback(null);
@@ -414,7 +415,7 @@ export default function SettingsPage() {
                     type="file"
                     accept="image/*"
                     onChange={handleAvatarUpload}
-                    disabled={uploadingAvatar}
+                    disabled={uploadingAvatar || resettingAvatar}
                     className="hidden"
                   />
                 </label>
