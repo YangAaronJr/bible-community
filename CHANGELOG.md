@@ -9,6 +9,12 @@ and all releases adhere to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **Circle Docs & Realtime (`024`, PR `#206`):** Serialized concurrent `flushPendingSave` calls per doc to eliminate false self-conflicts, surfaced an error banner when editing a remotely deleted doc so users aren't trapped, detected concurrent remote title-only edits, and enabled `REPLICA IDENTITY FULL` on `public.messages` and `public.circle_docs` so Realtime filtered `DELETE` events propagate reliably.
+- **Chat, DMs & Settings (PR `#206`):** Rendered attached photos inside Topic Thread and Prayer Request cards in `ChatThread`, switched pagination merge to a functional `setMessages` updater, reset `FriendDmRoom` state when `friendshipId` changes, and cleared the avatar file input on `settings/page`.
+- **Home, Plans & Journey (PR `#207`):** Respected `source` (`personal` vs `circle`) when unchecking a chapter on Home, prevented concurrent multi-slide toggle & plan-switch races, preserved existing `completed_at` timestamps on "Keep finished chapters" (`ignoreDuplicates: true`), scoped completion lookups to the active plan sequence, checked Supabase `{ error }` before success toasts, fixed `/journey?tab=notes|saved` SSR hydration mismatch, and wrapped `loadJourney()` in `try/catch/finally`.
+- **Member Profiles, Prayer, Circle Settings, Reader Drawers & Auth:** Fixed `PostgrestError` misreporting in `MemberProfileView` Ring errors & refreshed profile state on friend accept; moved `leave_circle` RPC before avatar storage deletion in `CircleSettingsView`; guarded `VerseNotesDrawer` chat cross-post push triggers on insert success; added request-ID guards, custom end-date validation, local `min` date, and praise-note error handling in `CirclePrayerSection`; fixed infinite image spinner in `ThreadDrawer`; and cleaned up redirect timer/double-submit in `reset-password/page`.
+
 ---
 
 ## [1.3.0] — 2026-12-17

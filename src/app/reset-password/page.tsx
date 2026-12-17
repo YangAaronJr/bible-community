@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { KeyRound, ArrowRight, Loader2, ArrowLeft } from "lucide-react";
@@ -16,6 +16,15 @@ export default function ResetPasswordPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const supabase = createClient();
@@ -74,7 +83,7 @@ export default function ResetPasswordPage() {
       if (updateError) throw updateError;
 
       setMessage("Your password has been updated! Redirecting you home...");
-      setTimeout(() => {
+      redirectTimerRef.current = setTimeout(() => {
         router.push("/");
         router.refresh();
       }, 1200);
@@ -82,9 +91,13 @@ export default function ResetPasswordPage() {
       const msg =
         err instanceof Error
           ? err.message
-          : "Unable to update your password. Please try requesting a new reset link.";
+          : typeof err === "object" &&
+              err !== null &&
+              "message" in err &&
+              typeof (err as { message?: unknown }).message === "string"
+            ? (err as { message: string }).message
+            : "Unable to update your password. Please try requesting a new reset link.";
       setError(msg);
-    } finally {
       setLoading(false);
     }
   }
