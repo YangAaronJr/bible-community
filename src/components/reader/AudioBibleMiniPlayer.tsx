@@ -60,7 +60,7 @@ export default function AudioBibleMiniPlayer() {
     <div
       role="region"
       aria-label="Audio Bible Player"
-      className="fixed bottom-[4.5rem] sm:bottom-4 inset-x-0 z-[25] px-3 sm:px-4 pb-[env(safe-area-inset-bottom)] pointer-events-none flex justify-center"
+      className="fixed bottom-[5.75rem] inset-x-0 z-[25] px-3 sm:px-4 pb-[env(safe-area-inset-bottom)] pointer-events-none flex justify-center"
     >
       <div className="pointer-events-auto w-full max-w-md bg-[#FAF9F6]/95 backdrop-blur-md border border-[#E6E1D6] rounded-2xl shadow-lg px-3.5 py-2.5 space-y-2">
         {/* Top Row: Reference, Narrator, Speed, Auto-Advance & Close */}
