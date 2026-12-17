@@ -248,9 +248,15 @@ function ReaderContent() {
     isLoading: audioIsLoading,
     playChapter: playAudioChapter,
     togglePlayPause: toggleAudioPlayPause,
+    setMiniPlayerSuppressed,
   } = useAudioBible();
   const isCurrentChapterAudio =
     audioTrack?.book === book && audioTrack?.chapter === chapter;
+
+  useEffect(() => {
+    setMiniPlayerSuppressed(selectedVerseNumbers.length > 0);
+    return () => setMiniPlayerSuppressed(false);
+  }, [selectedVerseNumbers.length, setMiniPlayerSuppressed]);
 
   // Sync URL query params if changed externally
   const bookRef = useRef(book);

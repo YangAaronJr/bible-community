@@ -314,7 +314,7 @@ function ReaderSelectorSheetInner({
                                   {t.shortLabel}
                                 </span>
                                 {t.hasAudio && (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EBF1EE] dark:bg-[#2E3A33]! text-[10px] font-medium text-[#4A6B5D] dark:text-[#A3C4AC]!">
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EBF1EE] text-[10px] font-medium text-[#4A6B5D]">
                                     <Headphones className="w-2.5 h-2.5" />
                                     Audio
                                   </span>

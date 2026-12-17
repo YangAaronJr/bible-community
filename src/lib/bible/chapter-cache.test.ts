@@ -170,4 +170,22 @@ describe("chapter-cache", () => {
     expect(sessionMap.has("bible_v3_bsb_john_3")).toBe(false);
     expect(sessionMap.get("unrelated_key")).toBe("keep-me");
   });
+
+  it("falls back gracefully when indexedDB.open is blocked", async () => {
+    const blockedIdb = {
+      open: vi.fn(() => {
+        const req: { onblocked?: () => void } = {};
+        queueMicrotask(() => {
+          req.onblocked?.();
+        });
+        return req;
+      }),
+    };
+    vi.stubGlobal("indexedDB", blockedIdb);
+    vi.stubGlobal("window", {});
+
+    const key = buildChapterCacheKey("BSB", "John", 3);
+    const loaded = await getCachedChapter(key, "BSB");
+    expect(loaded).toBeNull();
+  });
 });
