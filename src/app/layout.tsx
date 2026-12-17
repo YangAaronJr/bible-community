@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter, Newsreader } from "next/font/google";
+import AudioBibleProvider from "@/components/reader/AudioBibleProvider";
 import "./globals.css";
 
 const inter = Inter({
@@ -70,7 +71,7 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col bg-[#FAF9F6] text-[#1F2937] font-sans">
-        {children}
+        <AudioBibleProvider>{children}</AudioBibleProvider>
       </body>
     </html>
   );

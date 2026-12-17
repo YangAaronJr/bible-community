@@ -8,11 +8,17 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Headphones,
   Loader2,
   MessageSquare,
+  Pause,
 } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 import { ThemeSettingsCluster } from "@/components/ui/QuietPageHeader";
+import {
+  AUDIO_CHAPTER_CHANGE_EVENT,
+  useAudioBible,
+} from "@/components/reader/AudioBibleProvider";
 import VerseNotesDrawer, {
   type EnrichedVerseNote,
 } from "@/components/reader/VerseNotesDrawer";
@@ -236,6 +242,15 @@ function ReaderContent() {
     usePinchFontSize<HTMLElement>({
       storageKey: "bible-community-reader-text-scale",
     });
+  const {
+    track: audioTrack,
+    isPlaying: audioIsPlaying,
+    isLoading: audioIsLoading,
+    playChapter: playAudioChapter,
+    togglePlayPause: toggleAudioPlayPause,
+  } = useAudioBible();
+  const isCurrentChapterAudio =
+    audioTrack?.book === book && audioTrack?.chapter === chapter;
 
   // Sync URL query params if changed externally
   const bookRef = useRef(book);
@@ -978,8 +993,44 @@ function ReaderContent() {
     }
   }
 
+  // Follow along when Audio Bible auto-advances or skips chapters
+  const navigateToRef = useRef(navigateTo);
+  useEffect(() => {
+    navigateToRef.current = navigateTo;
+  });
+
+  useEffect(() => {
+    const onAudioChapterChange = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ book?: string; chapter?: number }>
+      ).detail;
+      if (detail?.book && typeof detail.chapter === "number") {
+        navigateToRef.current(detail.book, detail.chapter);
+      }
+    };
+    window.addEventListener(AUDIO_CHAPTER_CHANGE_EVENT, onAudioChapterChange);
+    return () => {
+      window.removeEventListener(
+        AUDIO_CHAPTER_CHANGE_EVENT,
+        onAudioChapterChange
+      );
+    };
+  }, []);
+
+  function handleListenClick() {
+    if (isCurrentChapterAudio) {
+      void toggleAudioPlayPause();
+    } else {
+      void playAudioChapter({ book, chapter, translation });
+    }
+  }
+
   return (
-    <main className="flex-1 max-w-xl w-full mx-auto px-4 pt-3 pb-36 space-y-4">
+    <main
+      className={`flex-1 max-w-xl w-full mx-auto px-4 pt-3 space-y-4 ${
+        audioTrack ? "pb-56 sm:pb-48" : "pb-36"
+      }`}
+    >
       <div className="flex items-center justify-end">
         <ThemeSettingsCluster />
       </div>
@@ -1061,6 +1112,38 @@ function ReaderContent() {
           {bookmarks.length > 0 && (
             <span className="text-[11px]">{bookmarks.length}</span>
           )}
+        </button>
+
+        {/* Audio Bible Play Trigger */}
+        <button
+          type="button"
+          onClick={handleListenClick}
+          aria-label={
+            isCurrentChapterAudio && audioIsPlaying
+              ? `Pause audio for ${book} ${chapter}`
+              : `Listen to ${book} ${chapter}`
+          }
+          title={
+            isCurrentChapterAudio && audioIsPlaying
+              ? "Pause Audio Bible"
+              : "Listen to Audio Bible (BSB)"
+          }
+          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
+            isCurrentChapterAudio && audioIsPlaying
+              ? "bg-[#4A6B5D] text-white hover:bg-[#3D5A4E]"
+              : "bg-white border border-[#E6E1D6] hover:bg-[#F4F1EA] text-[#4A6B5D]"
+          }`}
+        >
+          {isCurrentChapterAudio && audioIsLoading ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : isCurrentChapterAudio && audioIsPlaying ? (
+            <Pause className="w-3.5 h-3.5 fill-current" />
+          ) : (
+            <Headphones className="w-3.5 h-3.5" />
+          )}
+          <span className="hidden sm:inline">
+            {isCurrentChapterAudio && audioIsPlaying ? "Listening" : "Listen"}
+          </span>
         </button>
       </div>
 
@@ -1291,7 +1374,11 @@ function ReaderContent() {
         />
       ) : chapterInActivePlan ? (
         /* Centered Floating Bottom Bar (Mark Read in Plan) */
-        <div className="fixed bottom-20 inset-x-0 z-20 px-4 flex justify-center pointer-events-none">
+        <div
+          className={`fixed inset-x-0 z-20 px-4 flex justify-center pointer-events-none transition-all ${
+            audioTrack ? "bottom-[13.25rem] sm:bottom-[9.5rem]" : "bottom-20"
+          }`}
+        >
           <div className="pointer-events-auto inline-flex items-center gap-2 bg-[#FAF9F6]/95 backdrop-blur-md border border-[#E6E1D6] rounded-full p-1.5 shadow-lg">
             <button
               type="button"
