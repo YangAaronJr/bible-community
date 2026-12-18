@@ -506,15 +506,17 @@ export default function ChatThread({
       }
 
       const prepended = [...olderTop, ...olderReplies];
-      const nextCombined = (() => {
-        const existingIds = new Set(messagesRef.current.map((m) => m.id));
+      let combinedForPrayers: ChatMessageRow[] = [];
+      setMessages((prev) => {
+        const existingIds = new Set(prev.map((m) => m.id));
         const uniquePrepended = prepended.filter((m) => !existingIds.has(m.id));
-        return [...uniquePrepended, ...messagesRef.current];
-      })();
-
-      setMessages(nextCombined);
+        combinedForPrayers = [...uniquePrepended, ...prev];
+        return combinedForPrayers;
+      });
       setHasOlderMessages(hasMore);
-      await loadPrayerResponses(nextCombined);
+      await loadPrayerResponses(
+        combinedForPrayers.length > 0 ? combinedForPrayers : prepended
+      );
 
       requestAnimationFrame(() => {
         if (scrollerRef.current) {
@@ -1340,6 +1342,28 @@ export default function ChatThread({
                         </p>
                       )}
 
+                      {msg.image_url && (
+                        signedImageUrls[msg.image_url] ? (
+                          <div className="rounded-xl overflow-hidden border border-[#E6E1D6] bg-[#FAF9F6]">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={signedImageUrls[msg.image_url]}
+                              alt="Attached notebook photo"
+                              className="w-full max-h-48 object-cover"
+                            />
+                          </div>
+                        ) : failedImageKeys[msg.image_url] ? (
+                          <div className="h-20 rounded-xl border border-[#E6E1D6] bg-[#FAF9F6] flex items-center justify-center text-[11px] text-[#6B7280]">
+                            Image unavailable
+                          </div>
+                        ) : (
+                          <div className="h-24 rounded-xl border border-[#E6E1D6] bg-[#FAF9F6] flex items-center justify-center text-[11px] text-[#6B7280]">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                            Loading image...
+                          </div>
+                        )
+                      )}
+
                       <div className="flex items-center justify-between pt-1.5 border-t border-[#E6E1D6]/70 text-[11px] font-medium text-[#4A6B5D]">
                         <span>
                           {replies.length === 0
@@ -1383,6 +1407,27 @@ export default function ChatThread({
                       >
                         {displayContent}
                       </p>
+                      {msg.image_url && (
+                        signedImageUrls[msg.image_url] ? (
+                          <div className="mb-3 rounded-xl overflow-hidden border border-[#DCE8E0] bg-white">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={signedImageUrls[msg.image_url]}
+                              alt="Attached prayer photo"
+                              className="w-full max-h-56 object-cover"
+                            />
+                          </div>
+                        ) : failedImageKeys[msg.image_url] ? (
+                          <div className="mb-3 h-20 rounded-xl border border-[#DCE8E0] bg-white flex items-center justify-center text-[11px] text-[#6B7280]">
+                            Image unavailable
+                          </div>
+                        ) : (
+                          <div className="mb-3 h-24 rounded-xl border border-[#DCE8E0] bg-white flex items-center justify-center text-[11px] text-[#6B7280]">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+                            Loading image...
+                          </div>
+                        )
+                      )}
                       <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#DCE8E0]">
                         <button
                           type="button"

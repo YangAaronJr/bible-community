@@ -745,42 +745,49 @@ export default function CircleSettingsView({
     setLeavingCircle(true);
     setFeedback(null);
 
-    const supabase = createClient();
+    try {
+      const supabase = createClient();
 
-    if (leaveMode === "last_member" && circle.avatar_url) {
-      const oldPath = extractStorageObjectPath(
-        circle.avatar_url,
-        "circle-avatars"
-      );
-      if (oldPath) {
-        await supabase.storage.from("circle-avatars").remove([oldPath]);
+      const { error } = await supabase.rpc("leave_circle", {
+        target_circle_id: circle.id,
+        successor_user_id:
+          leaveMode === "transfer_required" ? selectedSuccessorId : null,
+      });
+
+      if (error) {
+        setFeedback({ type: "error", text: error.message });
+        return;
       }
-    }
 
-    const { error } = await supabase.rpc("leave_circle", {
-      target_circle_id: circle.id,
-      successor_user_id:
-        leaveMode === "transfer_required" ? selectedSuccessorId : null,
-    });
-
-    if (error) {
-      setLeavingCircle(false);
-      setFeedback({ type: "error", text: error.message });
-      return;
-    }
-
-    if (typeof window !== "undefined") {
-      try {
-        if (localStorage.getItem("active_circle_id") === circle.id) {
-          localStorage.removeItem("active_circle_id");
+      if (leaveMode === "last_member" && circle.avatar_url) {
+        const oldPath = extractStorageObjectPath(
+          circle.avatar_url,
+          "circle-avatars"
+        );
+        if (oldPath) {
+          try {
+            await supabase.storage.from("circle-avatars").remove([oldPath]);
+          } catch {
+            // Best-effort storage cleanup after circle deletion
+          }
         }
-      } catch {
-        // Ignore storage errors
       }
-    }
 
-    router.push("/social");
-    router.refresh();
+      if (typeof window !== "undefined") {
+        try {
+          if (localStorage.getItem("active_circle_id") === circle.id) {
+            localStorage.removeItem("active_circle_id");
+          }
+        } catch {
+          // Ignore storage errors
+        }
+      }
+
+      router.push("/social");
+      router.refresh();
+    } finally {
+      setLeavingCircle(false);
+    }
   }
 
   if (loading) {

@@ -25,6 +25,9 @@ import { triggerEventPush } from "@/lib/notifications/push-client";
 import { createClient } from "@/lib/supabase/client";
 import type { CircleInfo, CircleMemberProfile } from "@/lib/types/circle";
 
+let prayerLoadSeq = 0;
+let activePrayerLoadId = 0;
+
 interface PrayerRequestRow {
   id: string;
   circle_id: string;
@@ -100,6 +103,8 @@ export default function CirclePrayerSection({
   const memberMap = new Map(members.map((m) => [m.user_id, m]));
 
   const loadPrayers = useCallback(async () => {
+    const reqId = ++prayerLoadSeq;
+    activePrayerLoadId = reqId;
     const supabase = createClient();
     const { data: reqRows } = await supabase
       .from("prayer_requests")
@@ -107,6 +112,8 @@ export default function CirclePrayerSection({
       .eq("circle_id", circle.id)
       .order("is_answered", { ascending: true })
       .order("created_at", { ascending: false });
+
+    if (reqId !== activePrayerLoadId) return;
 
     const list = (reqRows || []) as PrayerRequestRow[];
     setRequests(list);
@@ -124,6 +131,8 @@ export default function CirclePrayerSection({
           .in("prayer_id", prayerIds)
           .order("created_at", { ascending: true }),
       ]);
+
+      if (reqId !== activePrayerLoadId) return;
 
       const map = new Map<string, Set<string>>();
       for (const row of (respRows || []) as PrayerResponseRow[]) {
@@ -208,6 +217,10 @@ export default function CirclePrayerSection({
   async function handleCreatePrayer(e: React.FormEvent) {
     e.preventDefault();
     if (!newContent.trim()) return;
+    if (durationPreset === "custom" && !customEndDate) {
+      setError("Please choose an end date for your custom prayer window.");
+      return;
+    }
     setPosting(true);
     setError(null);
 
@@ -308,14 +321,20 @@ export default function CirclePrayerSection({
         kind: "answered",
         content: note,
       });
-      if (!noteErr) {
-        triggerEventPush({
-          eventType: "prayer_update",
-          circleId: circle.id,
-          prayerId: req.id,
-          preview: note,
-        });
+      if (noteErr) {
+        setPostingUpdate(false);
+        setError(
+          "Prayer marked answered, but your praise note could not be saved. You can post it as an update below."
+        );
+        await loadPrayers();
+        return;
       }
+      triggerEventPush({
+        eventType: "prayer_update",
+        circleId: circle.id,
+        prayerId: req.id,
+        preview: note,
+      });
     }
 
     setPostingUpdate(false);
@@ -478,8 +497,12 @@ export default function CirclePrayerSection({
               <Calendar className="w-3 h-3 text-[#6B7280]" />
               <input
                 type="date"
+                required
                 value={customEndDate}
-                min={new Date().toISOString().slice(0, 10)}
+                min={(() => {
+                  const d = new Date();
+                  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+                })()}
                 onChange={(e) => setCustomEndDate(e.target.value)}
                 aria-label="Custom prayer end date"
                 className="px-2 py-1 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413] text-[11px] text-[#1F2937] dark:text-[#F3F2EE]"

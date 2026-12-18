@@ -350,13 +350,21 @@ export default function MemberProfileView({
         type: "success",
         text: `You and ${profile?.display_name || "this member"} are now friends.`,
       });
+      await loadMemberProfile();
+      router.refresh();
     } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === "object" &&
+              err !== null &&
+              "message" in err &&
+              typeof (err as { message?: unknown }).message === "string"
+            ? (err as { message: string }).message
+            : "Could not accept friend request.";
       setFeedback({
         type: "error",
-        text:
-          err instanceof Error
-            ? err.message
-            : "Could not accept friend request.",
+        text: msg,
       });
     } finally {
       setFriendActionLoading(false);
@@ -450,7 +458,12 @@ export default function MemberProfileView({
       const msg =
         err instanceof Error
           ? err.message
-          : "A Ring was already sent within the last 10 minutes.";
+          : typeof err === "object" &&
+              err !== null &&
+              "message" in err &&
+              typeof (err as { message?: unknown }).message === "string"
+            ? (err as { message: string }).message
+            : "Could not send a Ring right now. Please try again.";
       if (msg.toLowerCase().includes("10 minutes")) {
         setIsRung(true);
       }

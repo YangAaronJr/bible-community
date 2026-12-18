@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Headphones,
@@ -17,8 +16,6 @@ import {
 } from "lucide-react";
 import { formatAudioTime } from "@/lib/bible/audio-bible";
 import { useAudioBible } from "./AudioBibleProvider";
-
-const HIDDEN_AUDIO_ROUTES = ["/login", "/reset-password", "/onboarding"];
 
 export default function AudioBibleMiniPlayer() {
   const pathname = usePathname();
@@ -43,25 +40,16 @@ export default function AudioBibleMiniPlayer() {
     closePlayer,
   } = useAudioBible();
 
-  const isHiddenRoute = Boolean(
-    pathname &&
-      HIDDEN_AUDIO_ROUTES.some(
-        (route) => pathname === route || pathname.startsWith(`${route}/`)
-      )
-  );
+  const isReaderRoute =
+    pathname === "/reader" || Boolean(pathname?.startsWith("/reader/"));
 
   useEffect(() => {
-    if (isHiddenRoute && (track || error)) {
+    if (!isReaderRoute && (track || error)) {
       closePlayer();
     }
-  }, [isHiddenRoute, track, error, closePlayer]);
+  }, [isReaderRoute, track, error, closePlayer]);
 
-  if (isHiddenRoute || miniPlayerSuppressed || (!track && !error)) return null;
-
-  const isOnReader = pathname === "/reader";
-  const readerHref = track
-    ? `/reader?book=${encodeURIComponent(track.book)}&chapter=${track.chapter}`
-    : "/reader";
+  if (!isReaderRoute || miniPlayerSuppressed || (!track && !error)) return null;
 
   const cycleNarrator = () => {
     if (!track || track.availableNarrators.length <= 1) return;
@@ -89,18 +77,9 @@ export default function AudioBibleMiniPlayer() {
             <div className="min-w-0">
               {track ? (
                 <>
-                  {isOnReader ? (
-                    <div className="text-xs font-semibold text-[#1F2937] truncate">
-                      {track.book} {track.chapter}
-                    </div>
-                  ) : (
-                    <Link
-                      href={readerHref}
-                      className="block text-xs font-semibold text-[#1F2937] hover:text-[#4A6B5D] truncate transition-colors"
-                    >
-                      {track.book} {track.chapter}
-                    </Link>
-                  )}
+                  <div className="text-xs font-semibold text-[#1F2937] truncate">
+                    {track.book} {track.chapter}
+                  </div>
                   <div className="flex items-center gap-1.5 text-[10.5px] text-[#6B7280] truncate">
                     <span>{track.audioTranslationId} Audio</span>
                     <span>·</span>

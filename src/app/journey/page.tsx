@@ -51,11 +51,21 @@ type JourneyTab = "trail" | "notes" | "saved";
 export default function JourneyPage() {
   const router = useRouter();
   const [userId, setUserId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<JourneyTab>(() => {
-    if (typeof window === "undefined") return "trail";
-    const tab = new URLSearchParams(window.location.search).get("tab");
-    return tab === "notes" || tab === "saved" ? tab : "trail";
-  });
+  const [activeTab, setActiveTab] = useState<JourneyTab>("trail");
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active || typeof window === "undefined") return;
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      if (tab === "notes" || tab === "saved") {
+        setActiveTab(tab);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [progress, setProgress] = useState<ProgressRow[]>([]);
   const [userNotes, setUserNotes] = useState<PrivateVerseNote[]>([]);
   const [userBookmarks, setUserBookmarks] = useState<SavedBookmarkRow[]>([]);
@@ -75,34 +85,35 @@ export default function JourneyPage() {
     let active = true;
 
     async function loadJourney() {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      try {
+        const supabase = createClient();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
 
-      if (!active) return;
+        if (!active) return;
 
-      if (!user) {
-        router.replace("/login");
-        return;
-      }
+        if (!user) {
+          router.replace("/login");
+          return;
+        }
 
-      setUserId(user.id);
+        setUserId(user.id);
 
-      const savedPlan = safeGetStorageItem("selected_reading_plan");
-      if (savedPlan === "nt-90" || savedPlan === "gospels-psalms") {
-        setSelectedPresetId(savedPlan);
-      }
+        const savedPlan = safeGetStorageItem("selected_reading_plan");
+        if (savedPlan === "nt-90" || savedPlan === "gospels-psalms") {
+          setSelectedPresetId(savedPlan);
+        }
 
-      const [
-        { data: rows },
-        { data: notes },
-        { data: sched },
-        { data: profileRow },
-        { data: bookmarkRows },
-        { data: highlightRows },
-        { data: planProgRows },
-      ] = await Promise.all([
+        const [
+          { data: rows },
+          { data: notes },
+          { data: sched },
+          { data: profileRow },
+          { data: bookmarkRows },
+          { data: highlightRows },
+          { data: planProgRows },
+        ] = await Promise.all([
           supabase
             .from("reading_progress")
             .select("book, chapter")
@@ -144,30 +155,34 @@ export default function JourneyPage() {
             .eq("user_id", user.id),
         ]);
 
-      if (!active) return;
+        if (!active) return;
 
-      if (isPresetPlanId(profileRow?.active_plan_id)) {
-        setSelectedPresetId(profileRow.active_plan_id);
-        if (typeof window !== "undefined") {
-          try {
-            localStorage.setItem(
-              "selected_reading_plan",
-              profileRow.active_plan_id
-            );
-          } catch {
-            // Ignore storage write errors
+        if (isPresetPlanId(profileRow?.active_plan_id)) {
+          setSelectedPresetId(profileRow.active_plan_id);
+          if (typeof window !== "undefined") {
+            try {
+              localStorage.setItem(
+                "selected_reading_plan",
+                profileRow.active_plan_id
+              );
+            } catch {
+              // Ignore storage write errors
+            }
           }
         }
-      }
 
-      setProgress(rows || []);
-      setUserNotes(notes || []);
-      setUserBookmarks(bookmarkRows || []);
-      setUserHighlights(highlightRows || []);
-      setActiveSchedule(sched ?? null);
-      setPlanResting(Boolean(profileRow?.plan_resting));
-      setPlanProgressByKey(groupPlanProgressByKey(planProgRows || []));
-      setLoading(false);
+        setProgress(rows || []);
+        setUserNotes(notes || []);
+        setUserBookmarks(bookmarkRows || []);
+        setUserHighlights(highlightRows || []);
+        setActiveSchedule(sched ?? null);
+        setPlanResting(Boolean(profileRow?.plan_resting));
+        setPlanProgressByKey(groupPlanProgressByKey(planProgRows || []));
+      } catch {
+        // Prevent unhandled rejection & allow empty/retry UI to render
+      } finally {
+        if (active) setLoading(false);
+      }
     }
 
     loadJourney();
