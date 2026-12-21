@@ -52,6 +52,7 @@ Built to feel like reading a well-typeset book:
 - **Highlights, Bookmarks & Copy/Share:** Tap one or multiple verses to highlight in soft colors, bookmark for later, or copy/share cleanly formatted Scripture.
 - **Pinch-to-Zoom Typography:** Comfortably adjust text size on mobile with a simple pinch gesture.
 - **Verse-Anchored Reflections:** Attach notes directly to a verse or verse range and choose exactly who can see them: **Private**, **Friends**, **Specific Circles**, or **Friends & Circles**.
+- **"Borrowed Bible" Fellowship Margins:** Gently see shared reflections from your Friends and Circles right in the Reader margins—like borrowing a close friend's marked-up Bible—with warm overlapping author avatars, a Chapter Fellowship Sheet with Friends/Circle filtering, verse-aligned side margin cards on desktop, and a 1-tap toggle to hide margins for distraction-free solo reading.
 
 ### 3. Grace-Centered Reading Plans
 Read at a sustainable pace—solo or with your Circle:
@@ -97,8 +98,7 @@ A quiet digital living room for your Bible study, house group, or close friends:
 
 ## What's Coming Next
 
-As Selah grows from v1.3 into upcoming releases, we're exploring:
-- **"Borrowed Bible" Fellowship Margins:** Gently seeing shared reflections from your Friends and Circles right in the margins of the Reader—like borrowing a close friend's marked-up Bible.
+As Selah grows into upcoming releases, we're exploring:
 - **Circle Weekly Anchor:** A pinned *Verse of the Week* and optional low-pressure weekly check-in prompt on Circle Home.
 - **Bible Keyword Search:** Fast search across translations to jump straight to any passage.
 - **Dedicated Mobile App:** Native iOS & Android packaging with native push notifications and expanded offline Scripture support.

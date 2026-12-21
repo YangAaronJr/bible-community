@@ -8,17 +8,25 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
   Headphones,
   Loader2,
   MessageSquare,
   Pause,
 } from "lucide-react";
+import Avatar from "@/components/ui/Avatar";
 import Navbar from "@/components/ui/Navbar";
 import { ThemeSettingsCluster } from "@/components/ui/QuietPageHeader";
 import {
   AUDIO_CHAPTER_CHANGE_EVENT,
   useAudioBible,
 } from "@/components/reader/AudioBibleProvider";
+import ChapterFellowshipSheet from "@/components/reader/ChapterFellowshipSheet";
+import {
+  DesktopMarginCard,
+  FellowshipAvatarPill,
+} from "@/components/reader/FellowshipMarginElements";
 import VerseNotesDrawer, {
   type EnrichedVerseNote,
 } from "@/components/reader/VerseNotesDrawer";
@@ -44,6 +52,15 @@ import {
   getHighlightSpec,
   getSelectionRange,
 } from "@/lib/bible/verse-actions";
+import {
+  filterFellowshipNotes,
+  getUniqueAuthors,
+  isFellowshipNote,
+  partitionChapterNotes,
+  readShowFellowshipMarginsPref,
+  writeShowFellowshipMarginsPref,
+  type FellowshipFilter,
+} from "@/lib/bible/fellowship-margins";
 import type { HighlightColor } from "@/lib/types/database";
 import {
   BIBLE_BOOKS,
@@ -199,6 +216,33 @@ function ReaderContent() {
   >({});
   const [bookmarks, setBookmarks] = useState<SavedBookmarkRow[]>([]);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
+
+  // "Borrowed Bible" Fellowship Margins state
+  const [showFellowshipMargins, setShowFellowshipMargins] = useState(true);
+  const [fellowshipFilter, setFellowshipFilter] = useState<FellowshipFilter>({
+    kind: "all",
+  });
+  const [fellowshipSheetOpen, setFellowshipSheetOpen] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) {
+        setShowFellowshipMargins(readShowFellowshipMarginsPref());
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleToggleFellowshipMargins = useCallback(() => {
+    setShowFellowshipMargins((prev) => {
+      const next = !prev;
+      writeShowFellowshipMarginsPref(next);
+      return next;
+    });
+  }, []);
 
   // Completion status
   const [completionState, setCompletionState] = useState<{
@@ -604,12 +648,15 @@ function ReaderContent() {
     const authorIds = Array.from(new Set(rawNotes.map((n) => n.user_id)));
     const { data: profiles } = await supabase
       .from("profiles")
-      .select("id, display_name")
+      .select("id, display_name, avatar_url")
       .in("id", authorIds);
     if (reqId !== metadataRequestIdRef.current) return;
 
-    const nameMap = new Map(
-      (profiles || []).map((p) => [p.id, p.display_name])
+    const profileMap = new Map(
+      (profiles || []).map((p) => [
+        p.id,
+        { displayName: p.display_name, avatarUrl: p.avatar_url ?? null },
+      ])
     );
 
     setNotes(
@@ -624,7 +671,8 @@ function ReaderContent() {
         target_circle_ids: Array.isArray(n.target_circle_ids)
           ? n.target_circle_ids
           : [],
-        author_name: nameMap.get(n.user_id) || "Fellow Reader",
+        author_name: profileMap.get(n.user_id)?.displayName || "Fellow Reader",
+        author_avatar_url: profileMap.get(n.user_id)?.avatarUrl ?? null,
       }))
     );
   }, [userId, book, chapter, resolveActivePlansForReader]);
@@ -1052,11 +1100,64 @@ function ReaderContent() {
     }
   }
 
+  const circleNameById = useMemo(
+    () => new Map(circles.map((c) => [c.id, c.name])),
+    [circles]
+  );
+
+  const { ownNotes, fellowshipNotes } = useMemo(
+    () => partitionChapterNotes(notes, userId),
+    [notes, userId]
+  );
+
+  const visibleFellowshipNotes = useMemo(
+    () =>
+      showFellowshipMargins
+        ? filterFellowshipNotes(fellowshipNotes, fellowshipFilter)
+        : [],
+    [fellowshipNotes, fellowshipFilter, showFellowshipMargins]
+  );
+
+  const notesForSegmentation = useMemo(
+    () => [...ownNotes, ...visibleFellowshipNotes],
+    [ownNotes, visibleFellowshipNotes]
+  );
+
+  const verseSegments = useMemo(
+    () => buildVerseSegments(verses, notesForSegmentation),
+    [verses, notesForSegmentation]
+  );
+
+  const hasDesktopMargins =
+    showFellowshipMargins && visibleFellowshipNotes.length > 0;
+
+  const headerFellowshipAuthors = useMemo(
+    () =>
+      getUniqueAuthors(
+        fellowshipFilter.kind === "all"
+          ? fellowshipNotes
+          : filterFellowshipNotes(fellowshipNotes, fellowshipFilter),
+        3
+      ),
+    [fellowshipNotes, fellowshipFilter]
+  );
+
+  const activeFilterLabel = useMemo(() => {
+    if (fellowshipFilter.kind === "all") return null;
+    if (fellowshipFilter.kind === "friends") return "Friends";
+    return circleNameById.get(fellowshipFilter.circleId) || "Circle";
+  }, [fellowshipFilter, circleNameById]);
+
+  const filteredFellowshipCount = useMemo(
+    () => filterFellowshipNotes(fellowshipNotes, fellowshipFilter).length,
+    [fellowshipNotes, fellowshipFilter]
+  );
+
   return (
     <main
-      className={`flex-1 max-w-xl w-full mx-auto px-4 pt-3 space-y-4 ${
-        audioTrack ? "pb-64" : "pb-36"
-      }`}
+      className={`flex-1 w-full mx-auto px-4 pt-3 space-y-4 transition-[max-width] duration-200 ${
+        hasDesktopMargins ? "max-w-xl lg:max-w-5xl" : "max-w-xl"
+      } ${audioTrack ? "pb-64" : "pb-36"}`}
     >
       <div className="flex items-center justify-end">
         <ThemeSettingsCluster />
@@ -1177,16 +1278,78 @@ function ReaderContent() {
       </div>
 
       {/* Chapter Title Banner */}
-      <div className="text-center space-y-1">
-        <h1 className="font-editorial text-3xl font-medium text-[#1F2937] tracking-tight">
-          {book} {chapter}
-        </h1>
-        <p className="text-[11px] text-[#6B7280]">
-          {translationName} · Tap any verse to highlight, bookmark, reflect, or copy
-        </p>
+      <div className="text-center space-y-2">
+        <div className="space-y-1">
+          <h1 className="font-editorial text-3xl font-medium text-[#1F2937] tracking-tight">
+            {book} {chapter}
+          </h1>
+          <p className="text-[11px] text-[#6B7280]">
+            {translationName} · Tap any verse to highlight, bookmark, reflect, or copy
+          </p>
+        </div>
+
+        {/* "Borrowed Bible" Chapter Fellowship Pill + Show/Hide Toggle */}
+        {fellowshipNotes.length > 0 && (
+          <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+            <button
+              type="button"
+              onClick={() => setFellowshipSheetOpen(true)}
+              aria-haspopup="dialog"
+              aria-expanded={fellowshipSheetOpen}
+              className={`inline-flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-full border text-xs font-medium shadow-2xs transition-colors cursor-pointer ${
+                showFellowshipMargins
+                  ? "bg-[#FBF6EE] dark:bg-[#282118] border-[#E3CFAF] dark:border-[#5C462D] text-[#9A6533] dark:text-[#D49B63] hover:bg-[#F6ECDC] dark:hover:bg-[#31281D]"
+                  : "bg-white border-[#E6E1D6] text-[#6B7280] hover:bg-[#F4F1EA]"
+              }`}
+            >
+              {headerFellowshipAuthors.authors.length > 0 && (
+                <span className="inline-flex items-center -space-x-1.5">
+                  {headerFellowshipAuthors.authors.map((author) => (
+                    <Avatar
+                      key={author.userId}
+                      name={author.name}
+                      avatarUrl={author.avatarUrl}
+                      sizePx={18}
+                      className="text-[8.5px] ring-1 ring-[#FAF9F6] dark:ring-[#1C1C1A]"
+                    />
+                  ))}
+                </span>
+              )}
+              <span>
+                {filteredFellowshipCount} fellowship{" "}
+                {filteredFellowshipCount === 1 ? "note" : "notes"}
+                {activeFilterLabel ? ` · ${activeFilterLabel}` : ""}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleFellowshipMargins}
+              aria-pressed={showFellowshipMargins}
+              title={
+                showFellowshipMargins
+                  ? "Hide fellowship margins for solo reading"
+                  : "Show fellowship margins"
+              }
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white border border-[#E6E1D6] hover:bg-[#F4F1EA] text-[11px] font-medium text-[#6B7280] hover:text-[#1F2937] shadow-2xs transition-colors cursor-pointer"
+            >
+              {showFellowshipMargins ? (
+                <>
+                  <EyeOff className="w-3 h-3" />
+                  <span>Hide margins</span>
+                </>
+              ) : (
+                <>
+                  <Eye className="w-3 h-3" />
+                  <span>Show margins</span>
+                </>
+              )}
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Single-Column Scripture Reader */}
+      {/* Single-Column (or Wide-Margin lg+) Scripture Reader */}
       <article
         ref={readerRef}
         className="bg-white border border-[#E6E1D6] rounded-2xl p-6 sm:p-8 shadow-2xs"
@@ -1209,13 +1372,28 @@ function ReaderContent() {
             }}
             className="space-y-3 font-editorial leading-relaxed text-[#1F2937]"
           >
-            {buildVerseSegments(verses, notes).map((segment) => {
+            {hasDesktopMargins && (
+              <div className="hidden lg:grid lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-7 pb-2 mb-1 border-b border-[#E6E1D6]/60 font-sans">
+                <span className="text-[10.5px] uppercase tracking-wider text-[#6B7280] font-medium">
+                  Scripture
+                </span>
+                <span className="text-[10.5px] uppercase tracking-wider text-[#B47B44] dark:text-[#D49B63] font-semibold">
+                  Fellowship Margins
+                </span>
+              </div>
+            )}
+
+            {verseSegments.map((segment) => {
               if (segment.kind === "single") {
                 const v = segment.verse;
-                const verseNotes = notes.filter(
+                const ownSingleNotes = ownNotes.filter(
                   (n) => n.verse_start === v.verse && n.verse_end === v.verse
                 );
-                const hasNotes = verseNotes.length > 0;
+                const fellowshipSingleNotes = visibleFellowshipNotes.filter(
+                  (n) => n.verse_start === v.verse && n.verse_end === v.verse
+                );
+                const hasOwnNotes = ownSingleNotes.length > 0;
+                const hasFellowshipNotes = fellowshipSingleNotes.length > 0;
                 const isSelected = selectedVerseNumbers.includes(v.verse);
                 const highlightSpec = getHighlightSpec(
                   highlightsByVerse[v.verse]
@@ -1223,22 +1401,25 @@ function ReaderContent() {
                 const isVerseBookmarked = bookmarkedVerseSet.has(v.verse);
                 const isFocused = focusVerse === v.verse;
 
-                return (
+                const borderClass = hasOwnNotes
+                  ? "border-l-2 border-[#4A6B5D]"
+                  : hasFellowshipNotes
+                    ? "border-l-2 border-[#B47B44] dark:border-[#D49B63]"
+                    : "";
+
+                const bgClass = highlightSpec
+                  ? highlightSpec.verseBgClass
+                  : hasOwnNotes
+                    ? "bg-[#EBF1EE]/70 hover:bg-[#EBF1EE]"
+                    : hasFellowshipNotes
+                      ? "bg-[#FBF6EE]/65 dark:bg-[#241E17]/75 hover:bg-[#FBF6EE] dark:hover:bg-[#2A231B]"
+                      : "hover:bg-[#FAF9F6]";
+
+                const verseBody = (
                   <div
-                    key={v.verse}
                     data-verse={v.verse}
                     onClick={() => toggleVerseSelection(v.verse)}
-                    className={`group rounded-xl px-3 py-1.5 -mx-3 transition-colors cursor-pointer ${
-                      highlightSpec
-                        ? highlightSpec.verseBgClass
-                        : hasNotes
-                          ? "bg-[#EBF1EE]/70 hover:bg-[#EBF1EE] border-l-2 border-[#4A6B5D]"
-                          : "hover:bg-[#FAF9F6]"
-                    } ${
-                      highlightSpec && hasNotes
-                        ? "border-l-2 border-[#4A6B5D]"
-                        : ""
-                    } ${
+                    className={`group rounded-xl px-3 py-1.5 -mx-3 transition-colors cursor-pointer ${bgClass} ${borderClass} ${
                       isFocused
                         ? "ring-2 ring-[#4A6B5D]/50 dark:ring-[#7C9A82]/60"
                         : ""
@@ -1262,31 +1443,86 @@ function ReaderContent() {
                         className="inline-block w-3 h-3 ml-1.5 text-[#B47B44] dark:text-[#D49B63] fill-current align-middle"
                       />
                     )}
-                    {hasNotes && (
+                    {hasOwnNotes && (
                       <button
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
                           handleOpenReflectForRange(v.verse, v.verse);
                         }}
-                        aria-label={`View ${verseNotes.length} reflections on verse ${v.verse}`}
+                        aria-label={`View your ${ownSingleNotes.length} reflection${ownSingleNotes.length === 1 ? "" : "s"} on verse ${v.verse}`}
                         className="inline-flex items-center gap-1 ml-2 px-2 py-0.5 rounded-full bg-[#EBF1EE] text-[#4A6B5D] font-sans text-[10.5px] font-semibold align-middle hover:opacity-80 cursor-pointer"
                       >
                         <MessageSquare className="w-2.5 h-2.5" />
-                        {verseNotes.length}
+                        {ownSingleNotes.length}
                       </button>
                     )}
+                    {hasFellowshipNotes && (
+                      <FellowshipAvatarPill
+                        notes={fellowshipSingleNotes}
+                        ariaLabel={`View ${fellowshipSingleNotes.length} fellowship reflection${fellowshipSingleNotes.length === 1 ? "" : "s"} on verse ${v.verse}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenReflectForRange(v.verse, v.verse);
+                        }}
+                        className={hasDesktopMargins ? "lg:hidden" : ""}
+                      />
+                    )}
+                  </div>
+                );
+
+                if (!hasDesktopMargins) {
+                  return <div key={v.verse}>{verseBody}</div>;
+                }
+
+                return (
+                  <div
+                    key={v.verse}
+                    className="lg:grid lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-7 lg:items-start"
+                  >
+                    <div>{verseBody}</div>
+                    <div className="hidden lg:block">
+                      {hasFellowshipNotes && (
+                        <DesktopMarginCard
+                          notes={fellowshipSingleNotes}
+                          circleNameById={circleNameById}
+                          onOpen={() =>
+                            handleOpenReflectForRange(v.verse, v.verse)
+                          }
+                        />
+                      )}
+                    </div>
                   </div>
                 );
               }
 
-              return (
+              const ownRangeNotes = segment.rangeNotes.filter(
+                (n) => !isFellowshipNote(n, userId)
+              );
+              const fellowshipRangeNotes = segment.rangeNotes.filter((n) =>
+                isFellowshipNote(n, userId)
+              );
+              const hasOwnRange = ownRangeNotes.length > 0;
+              const hasFellowshipRange = fellowshipRangeNotes.length > 0;
+
+              const desktopSegmentFellowshipNotes = visibleFellowshipNotes.filter(
+                (n) =>
+                  n.verse_start <= segment.end && n.verse_end >= segment.start
+              );
+
+              const rangeBlock = (
                 <div
-                  key={`range-${segment.start}-${segment.end}`}
-                  className="rounded-xl px-3 py-1.5 -mx-3 bg-[#EBF1EE]/70 hover:bg-[#EBF1EE] border-l-2 border-[#4A6B5D] transition-colors space-y-2"
+                  className={`rounded-xl px-3 py-1.5 -mx-3 transition-colors space-y-2 ${
+                    hasOwnRange
+                      ? "bg-[#EBF1EE]/70 hover:bg-[#EBF1EE] border-l-2 border-[#4A6B5D]"
+                      : "bg-[#FBF6EE]/65 dark:bg-[#241E17]/75 hover:bg-[#FBF6EE] dark:hover:bg-[#2A231B] border-l-2 border-[#B47B44] dark:border-[#D49B63]"
+                  }`}
                 >
                   {segment.verses.map((v, idx) => {
-                    const singleNotes = notes.filter(
+                    const ownSingleNotes = ownNotes.filter(
+                      (n) => n.verse_start === v.verse && n.verse_end === v.verse
+                    );
+                    const fellowshipSingleNotes = visibleFellowshipNotes.filter(
                       (n) => n.verse_start === v.verse && n.verse_end === v.verse
                     );
                     const isLastInRange = idx === segment.verses.length - 1;
@@ -1328,21 +1564,32 @@ function ReaderContent() {
                             className="inline-block w-3 h-3 ml-1.5 text-[#B47B44] dark:text-[#D49B63] fill-current align-middle"
                           />
                         )}
-                        {singleNotes.length > 0 && (
+                        {ownSingleNotes.length > 0 && (
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               handleOpenReflectForRange(v.verse, v.verse);
                             }}
-                            aria-label={`View ${singleNotes.length} reflections on verse ${v.verse}`}
+                            aria-label={`View your ${ownSingleNotes.length} reflection${ownSingleNotes.length === 1 ? "" : "s"} on verse ${v.verse}`}
                             className="inline-flex items-center gap-1 ml-2 px-2 py-0.5 rounded-full bg-[#EBF1EE] text-[#4A6B5D] font-sans text-[10.5px] font-semibold align-middle hover:opacity-80 cursor-pointer"
                           >
                             <MessageSquare className="w-2.5 h-2.5" />
-                            {singleNotes.length}
+                            {ownSingleNotes.length}
                           </button>
                         )}
-                        {isLastInRange && segment.rangeNotes.length > 0 && (
+                        {fellowshipSingleNotes.length > 0 && (
+                          <FellowshipAvatarPill
+                            notes={fellowshipSingleNotes}
+                            ariaLabel={`View ${fellowshipSingleNotes.length} fellowship reflection${fellowshipSingleNotes.length === 1 ? "" : "s"} on verse ${v.verse}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenReflectForRange(v.verse, v.verse);
+                            }}
+                            className={hasDesktopMargins ? "lg:hidden" : ""}
+                          />
+                        )}
+                        {isLastInRange && hasOwnRange && (
                           <button
                             type="button"
                             onClick={(e) => {
@@ -1352,16 +1599,58 @@ function ReaderContent() {
                                 segment.end
                               );
                             }}
-                            aria-label={`View ${segment.rangeNotes.length} reflections on verses ${segment.start} to ${segment.end}`}
+                            aria-label={`View your ${ownRangeNotes.length} reflection${ownRangeNotes.length === 1 ? "" : "s"} on verses ${segment.start} to ${segment.end}`}
                             className="inline-flex items-center gap-1 ml-2 px-2 py-0.5 rounded-full bg-[#EBF1EE] text-[#4A6B5D] font-sans text-[10.5px] font-semibold align-middle hover:opacity-80 cursor-pointer"
                           >
                             <MessageSquare className="w-2.5 h-2.5" />
-                            {segment.rangeNotes.length}
+                            {ownRangeNotes.length}
                           </button>
+                        )}
+                        {isLastInRange && hasFellowshipRange && (
+                          <FellowshipAvatarPill
+                            notes={fellowshipRangeNotes}
+                            ariaLabel={`View ${fellowshipRangeNotes.length} fellowship reflection${fellowshipRangeNotes.length === 1 ? "" : "s"} on verses ${segment.start} to ${segment.end}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenReflectForRange(
+                                segment.start,
+                                segment.end
+                              );
+                            }}
+                            className={hasDesktopMargins ? "lg:hidden" : ""}
+                          />
                         )}
                       </div>
                     );
                   })}
+                </div>
+              );
+
+              if (!hasDesktopMargins) {
+                return (
+                  <div key={`range-${segment.start}-${segment.end}`}>
+                    {rangeBlock}
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  key={`range-${segment.start}-${segment.end}`}
+                  className="lg:grid lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-7 lg:items-start"
+                >
+                  <div>{rangeBlock}</div>
+                  <div className="hidden lg:block">
+                    {desktopSegmentFellowshipNotes.length > 0 && (
+                      <DesktopMarginCard
+                        notes={desktopSegmentFellowshipNotes}
+                        circleNameById={circleNameById}
+                        onOpen={() =>
+                          handleOpenReflectForRange(segment.start, segment.end)
+                        }
+                      />
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -1455,6 +1744,26 @@ function ReaderContent() {
         onDeleteBookmark={handleDeleteBookmark}
         onClose={() => setBookmarksOpen(false)}
       />
+
+      {/* "Borrowed Bible" Chapter Fellowship Sheet */}
+      {fellowshipSheetOpen && (
+        <ChapterFellowshipSheet
+          book={book}
+          chapter={chapter}
+          fellowshipNotes={fellowshipNotes}
+          circles={circles}
+          filter={fellowshipFilter}
+          onFilterChange={setFellowshipFilter}
+          showMargins={showFellowshipMargins}
+          onToggleMargins={handleToggleFellowshipMargins}
+          onSelectNote={(note) => {
+            setFellowshipSheetOpen(false);
+            setFocusVerse(note.verse_start);
+            handleOpenReflectForRange(note.verse_start, note.verse_end);
+          }}
+          onClose={() => setFellowshipSheetOpen(false)}
+        />
+      )}
 
       {/* Verse-Anchored Reflections Drawer */}
       {reflectTarget && (
