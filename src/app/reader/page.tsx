@@ -320,9 +320,11 @@ function ReaderContent() {
 
   // Sync URL query params if changed externally
   const bookRef = useRef(book);
+  const chapterRef = useRef(chapter);
   useEffect(() => {
     bookRef.current = book;
-  }, [book]);
+    chapterRef.current = chapter;
+  }, [book, chapter]);
 
   useEffect(() => {
     let active = true;
@@ -333,14 +335,31 @@ function ReaderContent() {
         qBook && BIBLE_BOOKS.some((b) => b.name === qBook)
       );
       const resolvedBook = hasValidBook && qBook ? qBook : bookRef.current;
+      const rawChapterParam = searchParams.get("chapter");
+      const resolvedChapter =
+        rawChapterParam !== null
+          ? clampChapter(resolvedBook, Number(rawChapterParam))
+          : hasValidBook && qBook
+            ? clampChapter(qBook, chapterRef.current)
+            : chapterRef.current;
+
+      if (
+        resolvedBook !== bookRef.current ||
+        resolvedChapter !== chapterRef.current
+      ) {
+        setNotes([]);
+        setHighlightsByVerse({});
+        setFellowshipFilter({ kind: "all" });
+        setFellowshipSheetOpen(false);
+      }
+
       if (hasValidBook && qBook) {
         setBook(qBook);
       }
-      const rawChapterParam = searchParams.get("chapter");
       if (rawChapterParam !== null) {
-        setChapter(clampChapter(resolvedBook, Number(rawChapterParam)));
+        setChapter(resolvedChapter);
       } else if (hasValidBook && qBook) {
-        setChapter((prev) => clampChapter(qBook, prev));
+        setChapter(resolvedChapter);
       }
       const rawVerseParam = Number(searchParams.get("verse"));
       if (Number.isInteger(rawVerseParam) && rawVerseParam >= 1) {
@@ -1396,7 +1415,7 @@ function ReaderContent() {
                 const isFocused = focusVerse === v.verse;
 
                 const borderClass = hasOwnNotes
-                  ? "border-l-2 border-[#4A6B5D]"
+                  ? "border-l-2 border-[#4A6B5D] dark:border-[#7C9A82]"
                   : hasFellowshipNotes
                     ? "border-l-2 border-[#B47B44] dark:border-[#D49B63]"
                     : "";

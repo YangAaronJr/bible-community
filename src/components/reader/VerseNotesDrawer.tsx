@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Check,
@@ -287,9 +287,26 @@ export default function VerseNotesDrawer({
     Boolean(content.trim()) &&
     (!shareWithCircles || selectedCircleIds.length > 0);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/30 backdrop-blur-[1px]">
-      <div className="w-full max-w-md bg-[#FAF9F6] h-full shadow-xl border-l border-[#E6E1D6] flex flex-col">
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/30 backdrop-blur-[1px]"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Scripture reflections for ${book} ${chapter}:${verse}`}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md bg-[#FAF9F6] h-full shadow-xl border-l border-[#E6E1D6] flex flex-col"
+      >
         {/* Drawer Header */}
         <div className="p-4 sm:p-5 bg-white border-b border-[#E6E1D6] flex items-center justify-between">
           <div>

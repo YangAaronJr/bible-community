@@ -55,14 +55,16 @@ export default function ChapterFellowshipSheet({
   const hasFriendsNotes = fellowshipNotes.some(
     (n) => n.visibility === "friends" || n.visibility === "friends_and_circles"
   );
-  const relevantCircles = circles.filter((c) =>
-    fellowshipNotes.some(
-      (n) =>
-        (n.visibility === "circles" || n.visibility === "friends_and_circles") &&
-        (n.target_circle_ids.includes(c.id) || n.circle_id === c.id)
-    )
+  const relevantCircles = circles.filter(
+    (c) =>
+      (filter.kind === "circle" && filter.circleId === c.id) ||
+      fellowshipNotes.some(
+        (n) =>
+          (n.visibility === "circles" ||
+            n.visibility === "friends_and_circles") &&
+          (n.target_circle_ids.includes(c.id) || n.circle_id === c.id)
+      )
   );
-  const filterCircles = relevantCircles.length > 0 ? relevantCircles : circles;
 
   return (
     <div
@@ -93,7 +95,7 @@ export default function ChapterFellowshipSheet({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close fellowship margins sheet"
+            aria-label="Close fellowship notes sheet"
             className="p-1.5 rounded-lg text-[#6B7280] hover:text-[#1F2937] hover:bg-[#F4F1EA] cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -159,7 +161,7 @@ export default function ChapterFellowshipSheet({
               </button>
             )}
 
-            {filterCircles.map((circle) => {
+            {relevantCircles.map((circle) => {
               const active =
                 filter.kind === "circle" && filter.circleId === circle.id;
               return (
@@ -214,7 +216,7 @@ export default function ChapterFellowshipSheet({
                   key={note.id}
                   type="button"
                   onClick={() => onSelectNote(note)}
-                  className="w-full text-left p-4 rounded-2xl bg-white border border-[var(--paper-border)] border-l-2 border-l-[#B47B44] dark:border-l-[#D49B63] hover:bg-[#FBF6EE]/45 dark:hover:bg-[#252019]/70 transition-colors space-y-2.5 shadow-2xs cursor-pointer group"
+                  className="w-full text-left p-4 rounded-2xl bg-[var(--paper-card)] border border-[var(--paper-border)] border-l-2 border-l-[#B47B44] dark:border-l-[#D49B63] hover:bg-[#FBF6EE]/55 dark:hover:bg-[#282118] transition-colors space-y-2.5 shadow-2xs cursor-pointer group"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
