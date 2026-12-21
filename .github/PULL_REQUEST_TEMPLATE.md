@@ -11,3 +11,4 @@ Refs #
 - [ ] `npm run test` passes
 - [ ] `npm run build` succeeds
 - [ ] Checked Light & Dark mode + mobile viewport (`390×844`) (if UI changed)
+- [ ] Updated `README.md`, `docs/overview.md`, and/or `docs/getting-started.md` (if user-facing features or onboarding changed)
