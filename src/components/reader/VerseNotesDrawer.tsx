@@ -86,7 +86,7 @@ export default function VerseNotesDrawer({
     ? getVerseRangeText(verse, verseEnd) || verseText
     : verseText;
   const [content, setContent] = useState("");
-  const [shareWithFriends, setShareWithFriends] = useState(false);
+  const [shareWithFriends, setShareWithFriends] = useState(true);
   const [shareWithCircles, setShareWithCircles] = useState(false);
   const [selectedCircleIds, setSelectedCircleIds] = useState<string[]>(() => {
     if (activeCircleId && circles.some((c) => c.id === activeCircleId)) {
