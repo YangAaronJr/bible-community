@@ -694,6 +694,10 @@ function ReaderContent() {
   ) {
     if (nextBook !== book || nextChapter !== chapter) {
       setChapterInActivePlan(false);
+      setNotes([]);
+      setHighlightsByVerse({});
+      setFellowshipFilter({ kind: "all" });
+      setFellowshipSheetOpen(false);
     }
     setBook(nextBook);
     setChapter(nextChapter);
@@ -1645,9 +1649,20 @@ function ReaderContent() {
                       <DesktopMarginCard
                         notes={desktopSegmentFellowshipNotes}
                         circleNameById={circleNameById}
-                        onOpen={() =>
-                          handleOpenReflectForRange(segment.start, segment.end)
-                        }
+                        onOpen={() => {
+                          if (desktopSegmentFellowshipNotes.length === 1) {
+                            const only = desktopSegmentFellowshipNotes[0];
+                            handleOpenReflectForRange(
+                              only.verse_start,
+                              only.verse_end
+                            );
+                          } else {
+                            handleOpenReflectForRange(
+                              segment.start,
+                              segment.end
+                            );
+                          }
+                        }}
                       />
                     )}
                   </div>

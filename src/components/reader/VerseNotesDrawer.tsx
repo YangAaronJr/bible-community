@@ -346,9 +346,9 @@ export default function VerseNotesDrawer({
               return (
                 <div
                   key={note.id}
-                  className={`p-4 rounded-2xl bg-white border border-[#E6E1D6] space-y-2.5 shadow-2xs ${
+                  className={`p-4 rounded-2xl bg-white border border-[var(--paper-border)] space-y-2.5 shadow-2xs ${
                     isOwn
-                      ? "border-l-2 border-l-[#4A6B5D]"
+                      ? "border-l-2 border-l-[#4A6B5D] dark:border-l-[#7C9A82]"
                       : "border-l-2 border-l-[#B47B44] dark:border-l-[#D49B63]"
                   }`}
                 >

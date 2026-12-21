@@ -101,7 +101,7 @@ export default function ChapterFellowshipSheet({
         </div>
 
         {/* Filter Chips & Margin Visibility Toggle */}
-        <div className="px-5 py-3 bg-white/80 border-b border-[#E6E1D6] space-y-2.5">
+        <div className="px-5 py-3 bg-white border-b border-[#E6E1D6] space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-[#6B7280]">
               Filter by source
@@ -212,7 +212,7 @@ export default function ChapterFellowshipSheet({
                   key={note.id}
                   type="button"
                   onClick={() => onSelectNote(note)}
-                  className="w-full text-left p-4 rounded-2xl bg-white border border-[#E6E1D6] border-l-2 border-l-[#B47B44] dark:border-l-[#D49B63] hover:bg-[#FBF6EE]/45 dark:hover:bg-[#252019]/70 transition-colors space-y-2.5 shadow-2xs cursor-pointer group"
+                  className="w-full text-left p-4 rounded-2xl bg-white border border-[var(--paper-border)] border-l-2 border-l-[#B47B44] dark:border-l-[#D49B63] hover:bg-[#FBF6EE]/45 dark:hover:bg-[#252019]/70 transition-colors space-y-2.5 shadow-2xs cursor-pointer group"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">

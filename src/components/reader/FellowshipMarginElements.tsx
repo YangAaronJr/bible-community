@@ -24,7 +24,7 @@ export function FellowshipAvatarPill({
   onClick,
   className = "",
 }: FellowshipAvatarPillProps) {
-  const { authors, overflowCount } = getUniqueAuthors(notes, 3);
+  const { authors } = getUniqueAuthors(notes, 3);
   if (authors.length === 0) return null;
 
   return (
@@ -45,9 +45,7 @@ export function FellowshipAvatarPill({
           />
         ))}
       </span>
-      <span>
-        {overflowCount > 0 ? `+${overflowCount}` : notes.length}
-      </span>
+      <span>{notes.length}</span>
     </button>
   );
 }
