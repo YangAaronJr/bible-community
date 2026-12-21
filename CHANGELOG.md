@@ -11,6 +11,17 @@ and all releases adhere to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.4.0] — 2026-12-21
+
+### Added
+- **"Borrowed Bible" Fellowship Margins (`#211`, PR `#217`):** Surfaced shared reflections from accepted Friends and Circle members directly inside `/reader` (reusing existing `verse_notes` RLS policies with zero DB migration) — includes a Chapter Header Pill with overlapping author avatars, a persisted visual **`Show notes`** toggle switch for distraction-free solo reading, a slide-up **Chapter Fellowship Sheet** with `All` / `Friends` / `Circle` source filters and tap-to-jump, warm ochre overlapping `<Avatar />` pills on annotated verses/ranges, and an upgraded `VerseNotesDrawer` with author avatars, `/members/[id]` profile links, Personal (sage) vs. Fellowship (warm ochre) accents, and backdrop/`Escape` dismissal.
+- **Structured Living Documentation System (PR `#216`):** Established `docs/` as the single source of truth with [`docs/README.md`](./docs/README.md), living [`docs/overview.md`](./docs/overview.md) and [`docs/getting-started.md`](./docs/getting-started.md), dated beta snapshots in `docs/testing/`, archived artifacts in `docs/archive/`, and hybrid PR + release-gate doc guardrails across `CONTRIBUTING.md`, `.github/PULL_REQUEST_TEMPLATE.md`, and `AGENTS.md`.
+
+### Changed
+- **Default Reflection Visibility (`#211`, PR `#217`):** New verse reflections in `VerseNotesDrawer` now default to **All Friends** (while keeping one-tap switching to **Only Me** or specific **Circles**).
+
+---
+
 ## [1.3.1] — 2026-12-18
 
 ### Fixed
@@ -75,7 +86,8 @@ and all releases adhere to [Semantic Versioning](https://semver.org/).
 ### Added
 - Initial release of **Bible Community (Selah)**: distraction-free Scripture Reader (BSB, WEB, KJV, ASV), preset & custom reading plans with Sabbath rest days, private Journey & milestones, invite-only Circles (max 12) with Realtime group chat, threaded replies, Prayer Board, collaborative TipTap Docs, handwritten notebook photo OCR (`tesseract.js`), 1-on-1 Friend DMs, Gentle Rings with Web Push notifications, Onboarding wizard, and Light/Dark warm paper themes.
 
-[Unreleased]: https://github.com/YangAaronJr/bible-community/compare/v1.3.1...staging
+[Unreleased]: https://github.com/YangAaronJr/bible-community/compare/v1.4.0...staging
+[1.4.0]: https://github.com/YangAaronJr/bible-community/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/YangAaronJr/bible-community/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/YangAaronJr/bible-community/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/YangAaronJr/bible-community/compare/v1.1.0...v1.2.0
