@@ -23,10 +23,7 @@ import {
   useAudioBible,
 } from "@/components/reader/AudioBibleProvider";
 import ChapterFellowshipSheet from "@/components/reader/ChapterFellowshipSheet";
-import {
-  DesktopMarginCard,
-  FellowshipAvatarPill,
-} from "@/components/reader/FellowshipMarginElements";
+import { FellowshipAvatarPill } from "@/components/reader/FellowshipMarginElements";
 import VerseNotesDrawer, {
   type EnrichedVerseNote,
 } from "@/components/reader/VerseNotesDrawer";
@@ -1132,9 +1129,6 @@ function ReaderContent() {
     [verses, notesForSegmentation]
   );
 
-  const hasDesktopMargins =
-    showFellowshipMargins && visibleFellowshipNotes.length > 0;
-
   const headerFellowshipAuthors = useMemo(
     () =>
       getUniqueAuthors(
@@ -1159,9 +1153,9 @@ function ReaderContent() {
 
   return (
     <main
-      className={`flex-1 w-full mx-auto px-4 pt-3 space-y-4 transition-[max-width] duration-200 ${
-        hasDesktopMargins ? "max-w-xl lg:max-w-5xl" : "max-w-xl"
-      } ${audioTrack ? "pb-64" : "pb-36"}`}
+      className={`flex-1 max-w-xl w-full mx-auto px-4 pt-3 space-y-4 ${
+        audioTrack ? "pb-64" : "pb-36"
+      }`}
     >
       <div className="flex items-center justify-end">
         <ThemeSettingsCluster />
@@ -1353,7 +1347,7 @@ function ReaderContent() {
         )}
       </div>
 
-      {/* Single-Column (or Wide-Margin lg+) Scripture Reader */}
+      {/* Single-Column Scripture Reader */}
       <article
         ref={readerRef}
         className="bg-white border border-[#E6E1D6] rounded-2xl p-6 sm:p-8 shadow-2xs"
@@ -1376,17 +1370,6 @@ function ReaderContent() {
             }}
             className="space-y-3 font-editorial leading-relaxed text-[#1F2937]"
           >
-            {hasDesktopMargins && (
-              <div className="hidden lg:grid lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-7 pb-2 mb-1 border-b border-[#E6E1D6]/60 font-sans">
-                <span className="text-[10.5px] uppercase tracking-wider text-[#6B7280] font-medium">
-                  Scripture
-                </span>
-                <span className="text-[10.5px] uppercase tracking-wider text-[#B47B44] dark:text-[#D49B63] font-semibold">
-                  Fellowship Margins
-                </span>
-              </div>
-            )}
-
             {verseSegments.map((segment) => {
               if (segment.kind === "single") {
                 const v = segment.verse;
@@ -1419,8 +1402,9 @@ function ReaderContent() {
                       ? "bg-[#FBF6EE]/65 dark:bg-[#241E17]/75 hover:bg-[#FBF6EE] dark:hover:bg-[#2A231B]"
                       : "hover:bg-[#FAF9F6]";
 
-                const verseBody = (
+                return (
                   <div
+                    key={v.verse}
                     data-verse={v.verse}
                     onClick={() => toggleVerseSelection(v.verse)}
                     className={`group rounded-xl px-3 py-1.5 -mx-3 transition-colors cursor-pointer ${bgClass} ${borderClass} ${
@@ -1469,33 +1453,8 @@ function ReaderContent() {
                           e.stopPropagation();
                           handleOpenReflectForRange(v.verse, v.verse);
                         }}
-                        className={hasDesktopMargins ? "lg:hidden" : ""}
                       />
                     )}
-                  </div>
-                );
-
-                if (!hasDesktopMargins) {
-                  return <div key={v.verse}>{verseBody}</div>;
-                }
-
-                return (
-                  <div
-                    key={v.verse}
-                    className="lg:grid lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-7 lg:items-start"
-                  >
-                    <div>{verseBody}</div>
-                    <div className="hidden lg:block">
-                      {hasFellowshipNotes && (
-                        <DesktopMarginCard
-                          notes={fellowshipSingleNotes}
-                          circleNameById={circleNameById}
-                          onOpen={() =>
-                            handleOpenReflectForRange(v.verse, v.verse)
-                          }
-                        />
-                      )}
-                    </div>
                   </div>
                 );
               }
@@ -1509,13 +1468,9 @@ function ReaderContent() {
               const hasOwnRange = ownRangeNotes.length > 0;
               const hasFellowshipRange = fellowshipRangeNotes.length > 0;
 
-              const desktopSegmentFellowshipNotes = visibleFellowshipNotes.filter(
-                (n) =>
-                  n.verse_start <= segment.end && n.verse_end >= segment.start
-              );
-
-              const rangeBlock = (
+              return (
                 <div
+                  key={`range-${segment.start}-${segment.end}`}
                   className={`rounded-xl px-3 py-1.5 -mx-3 transition-colors space-y-2 ${
                     hasOwnRange
                       ? "bg-[#EBF1EE]/70 hover:bg-[#EBF1EE] border-l-2 border-[#4A6B5D]"
@@ -1590,7 +1545,6 @@ function ReaderContent() {
                               e.stopPropagation();
                               handleOpenReflectForRange(v.verse, v.verse);
                             }}
-                            className={hasDesktopMargins ? "lg:hidden" : ""}
                           />
                         )}
                         {isLastInRange && hasOwnRange && (
@@ -1621,51 +1575,11 @@ function ReaderContent() {
                                 segment.end
                               );
                             }}
-                            className={hasDesktopMargins ? "lg:hidden" : ""}
                           />
                         )}
                       </div>
                     );
                   })}
-                </div>
-              );
-
-              if (!hasDesktopMargins) {
-                return (
-                  <div key={`range-${segment.start}-${segment.end}`}>
-                    {rangeBlock}
-                  </div>
-                );
-              }
-
-              return (
-                <div
-                  key={`range-${segment.start}-${segment.end}`}
-                  className="lg:grid lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-7 lg:items-start"
-                >
-                  <div>{rangeBlock}</div>
-                  <div className="hidden lg:block">
-                    {desktopSegmentFellowshipNotes.length > 0 && (
-                      <DesktopMarginCard
-                        notes={desktopSegmentFellowshipNotes}
-                        circleNameById={circleNameById}
-                        onOpen={() => {
-                          if (desktopSegmentFellowshipNotes.length === 1) {
-                            const only = desktopSegmentFellowshipNotes[0];
-                            handleOpenReflectForRange(
-                              only.verse_start,
-                              only.verse_end
-                            );
-                          } else {
-                            handleOpenReflectForRange(
-                              segment.start,
-                              segment.end
-                            );
-                          }
-                        }}
-                      />
-                    )}
-                  </div>
                 </div>
               );
             })}

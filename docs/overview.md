@@ -52,7 +52,7 @@ Built to feel like reading a well-typeset book:
 - **Highlights, Bookmarks & Copy/Share:** Tap one or multiple verses to highlight in soft colors, bookmark for later, or copy/share cleanly formatted Scripture.
 - **Pinch-to-Zoom Typography:** Comfortably adjust text size on mobile with a simple pinch gesture.
 - **Verse-Anchored Reflections:** Attach notes directly to a verse or verse range and choose exactly who can see them: **Private**, **Friends**, **Specific Circles**, or **Friends & Circles**.
-- **"Borrowed Bible" Fellowship Margins:** Gently see shared reflections from your Friends and Circles right in the Reader margins—like borrowing a close friend's marked-up Bible—with warm overlapping author avatars, a Chapter Fellowship Sheet with Friends/Circle filtering, verse-aligned side margin cards on desktop, and a 1-tap toggle to hide margins for distraction-free solo reading.
+- **"Borrowed Bible" Fellowship Margins:** Gently see shared reflections from your Friends and Circles right in the Reader—like borrowing a close friend's marked-up Bible—with warm overlapping author avatars, a Chapter Fellowship Sheet with Friends/Circle filtering, and a 1-tap toggle to hide margins for distraction-free solo reading.
 
 ### 3. Grace-Centered Reading Plans
 Read at a sustainable pace—solo or with your Circle:
