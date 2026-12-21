@@ -11,6 +11,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ## Project Collaboration Rules
 
 - **Read `CONTRIBUTING.md` first:** Follow the branching, Conventional Commits, ~500 LOC commit limit, migration, and verification guidelines in [`CONTRIBUTING.md`](./CONTRIBUTING.md) before making any changes.
+- **Keep living user docs in sync:** When a PR adds or changes user-facing features or onboarding flows, update [`docs/overview.md`](./docs/overview.md) and/or [`docs/getting-started.md`](./docs/getting-started.md) alongside [`README.md`](./README.md) (see [`docs/README.md`](./docs/README.md)); never commit private Google Doc URLs/IDs or personal invite codes.
 - **Always ask for clarification first:** Whenever requirements, scope, UI direction, or user intent are unclear or have multiple reasonable interpretations, ask the user before acting or making assumptions.
 
 ## Swarm Agent Roles (3-Agent Structure)

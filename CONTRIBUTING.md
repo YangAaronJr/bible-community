@@ -65,7 +65,18 @@ All future releases follow [Semantic Versioning 2.0.0](https://semver.org/) (`MA
 When cutting a release:
 1. Promote verified changes from `staging` → `main` via a Release Pull Request.
 2. Update `package.json`'s `"version"` and move `[Unreleased]` entries in [`CHANGELOG.md`](./CHANGELOG.md) under the new `## [X.Y.Z] — YYYY-MM-DD` heading.
-3. Tag the release commit on `main` as `vX.Y.Z` and publish the matching GitHub Release.
+3. For `MINOR` or `MAJOR` releases, review [`docs/overview.md`](./docs/overview.md), [`docs/getting-started.md`](./docs/getting-started.md), and [`README.md`](./README.md) so they match the release (bump `Last Updated` / `Version`), then sync the updated living docs to the shareable Google Doc(s).
+4. Tag the release commit on `main` as `vX.Y.Z` and publish the matching GitHub Release.
+
+---
+
+## Documentation Maintenance
+
+User-facing product docs live in [`docs/`](./docs/README.md) as the single source of truth:
+
+- **Living docs** ([`docs/overview.md`](./docs/overview.md), [`docs/getting-started.md`](./docs/getting-started.md)) stay undated and are updated in place when a feature PR changes user-facing behavior or onboarding, and verified/synced to Google Docs on every `MINOR`/`MAJOR` release.
+- **Point-in-time snapshots** (beta test plans in `docs/testing/`, retired artifacts in `docs/archive/`) use a `YYYY-MM-DD-` filename prefix and remain immutable historical records.
+- Because this repository is public, never commit private Google Doc URLs/IDs or personal Circle/Friend invite codes.
 
 ---
 
