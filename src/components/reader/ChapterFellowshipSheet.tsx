@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { ArrowRight, BookOpen, Eye, EyeOff, Users, X } from "lucide-react";
+import { ArrowRight, BookOpen, Users, X } from "lucide-react";
 import Avatar from "@/components/ui/Avatar";
 import type { EnrichedVerseNote } from "@/components/reader/VerseNotesDrawer";
 import {
@@ -84,7 +84,7 @@ export default function ChapterFellowshipSheet({
               Borrowed Bible
             </span>
             <h3 className="text-lg font-editorial font-semibold text-[#1F2937]">
-              {book} {chapter} · Fellowship Margins
+              {book} {chapter} · Fellowship Notes
             </h3>
             <p className="text-xs text-[#6B7280]">
               Shared reflections from your Friends &amp; Circles
@@ -108,24 +108,26 @@ export default function ChapterFellowshipSheet({
             </span>
             <button
               type="button"
+              role="switch"
+              aria-checked={showMargins}
               onClick={onToggleMargins}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
-                showMargins
-                  ? "bg-[#FBF6EE] dark:bg-[#282118] border-[#E3CFAF] dark:border-[#5C462D] text-[#9A6533] dark:text-[#D49B63]"
-                  : "bg-[#F4F1EA] border-[#E6E1D6] text-[#6B7280]"
-              }`}
+              className="inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1 rounded-full bg-[#FAF9F6] border border-[#E6E1D6] text-[11px] font-medium text-[#6B7280] hover:text-[#1F2937] transition-colors cursor-pointer"
             >
-              {showMargins ? (
-                <>
-                  <Eye className="w-3 h-3" />
-                  Margins visible
-                </>
-              ) : (
-                <>
-                  <EyeOff className="w-3 h-3" />
-                  Margins hidden
-                </>
-              )}
+              <span>Show on verses</span>
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                  showMargins
+                    ? "bg-[#B47B44] dark:bg-[#D49B63]"
+                    : "bg-[#D6D1C6] dark:bg-[#3F3E39]"
+                }`}
+              >
+                <span
+                  className={`inline-block h-3 w-3 rounded-full bg-white dark:bg-[#FAF9F6] shadow-xs transition-transform ${
+                    showMargins ? "translate-x-3.5" : "translate-x-0.5"
+                  }`}
+                />
+              </span>
             </button>
           </div>
 

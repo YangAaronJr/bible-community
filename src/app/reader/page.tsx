@@ -8,8 +8,6 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Eye,
-  EyeOff,
   Headphones,
   Loader2,
   MessageSquare,
@@ -1286,22 +1284,26 @@ function ReaderContent() {
           </p>
         </div>
 
-        {/* "Borrowed Bible" Chapter Fellowship Pill + Show/Hide Toggle */}
+        {/* "Borrowed Bible" Chapter Fellowship Pill + Visual Toggle Switch */}
         {fellowshipNotes.length > 0 && (
-          <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
             <button
               type="button"
               onClick={() => setFellowshipSheetOpen(true)}
               aria-haspopup="dialog"
               aria-expanded={fellowshipSheetOpen}
-              className={`inline-flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-full border text-xs font-medium shadow-2xs transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-full border text-xs font-medium shadow-2xs transition-all cursor-pointer ${
                 showFellowshipMargins
                   ? "bg-[#FBF6EE] dark:bg-[#282118] border-[#E3CFAF] dark:border-[#5C462D] text-[#9A6533] dark:text-[#D49B63] hover:bg-[#F6ECDC] dark:hover:bg-[#31281D]"
-                  : "bg-white border-[#E6E1D6] text-[#6B7280] hover:bg-[#F4F1EA]"
+                  : "bg-[#F4F1EA] border-dashed border-[#D6D1C6] dark:border-[#3F3E39] text-[#6B7280] opacity-70 hover:opacity-100"
               }`}
             >
               {headerFellowshipAuthors.authors.length > 0 && (
-                <span className="inline-flex items-center -space-x-1.5">
+                <span
+                  className={`inline-flex items-center -space-x-1.5 transition-opacity ${
+                    showFellowshipMargins ? "" : "grayscale opacity-60"
+                  }`}
+                >
                   {headerFellowshipAuthors.authors.map((author) => (
                     <Avatar
                       key={author.userId}
@@ -1322,26 +1324,31 @@ function ReaderContent() {
 
             <button
               type="button"
+              role="switch"
+              aria-checked={showFellowshipMargins}
               onClick={handleToggleFellowshipMargins}
-              aria-pressed={showFellowshipMargins}
               title={
                 showFellowshipMargins
-                  ? "Hide fellowship margins for solo reading"
-                  : "Show fellowship margins"
+                  ? "Turn off fellowship notes on verses"
+                  : "Turn on fellowship notes on verses"
               }
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white border border-[#E6E1D6] hover:bg-[#F4F1EA] text-[11px] font-medium text-[#6B7280] hover:text-[#1F2937] shadow-2xs transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1 rounded-full bg-white border border-[#E6E1D6] hover:bg-[#F4F1EA] text-[11px] font-medium text-[#6B7280] hover:text-[#1F2937] shadow-2xs transition-colors cursor-pointer"
             >
-              {showFellowshipMargins ? (
-                <>
-                  <EyeOff className="w-3 h-3" />
-                  <span>Hide margins</span>
-                </>
-              ) : (
-                <>
-                  <Eye className="w-3 h-3" />
-                  <span>Show margins</span>
-                </>
-              )}
+              <span>Show notes</span>
+              <span
+                aria-hidden="true"
+                className={`relative inline-flex h-4 w-7 items-center rounded-full transition-colors ${
+                  showFellowshipMargins
+                    ? "bg-[#B47B44] dark:bg-[#D49B63]"
+                    : "bg-[#D6D1C6] dark:bg-[#3F3E39]"
+                }`}
+              >
+                <span
+                  className={`inline-block h-3 w-3 rounded-full bg-white dark:bg-[#FAF9F6] shadow-xs transition-transform ${
+                    showFellowshipMargins ? "translate-x-3.5" : "translate-x-0.5"
+                  }`}
+                />
+              </span>
             </button>
           </div>
         )}
