@@ -14,6 +14,11 @@ import {
 } from "lucide-react";
 import { triggerEventPush } from "@/lib/notifications/push-client";
 import { createClient } from "@/lib/supabase/client";
+import Avatar from "@/components/ui/Avatar";
+import {
+  formatFellowshipSourceLabel,
+  formatVerseRangeShort,
+} from "@/lib/bible/fellowship-margins";
 
 export type ReflectionVisibility =
   | "private"
@@ -26,6 +31,7 @@ export interface EnrichedVerseNote {
   circle_id: string | null;
   user_id: string;
   author_name: string;
+  author_avatar_url?: string | null;
   book: string;
   chapter: number;
   verse_start: number;
@@ -328,35 +334,84 @@ export default function VerseNotesDrawer({
             </div>
           ) : (
             matchingNotes.map((note) => {
-              const rangeLabel =
-                note.verse_end > note.verse_start
-                  ? `vv. ${note.verse_start}–${note.verse_end}`
-                  : `v. ${note.verse_start}`;
+              const isOwn = Boolean(currentUserId && note.user_id === currentUserId);
+              const rangeLabel = formatVerseRangeShort(
+                note.verse_start,
+                note.verse_end
+              );
+              const visibilityLabel = isOwn
+                ? formatVisibilityLabel(note)
+                : formatFellowshipSourceLabel(note, circleNameById);
+
               return (
                 <div
                   key={note.id}
-                  className="p-4 rounded-2xl bg-white border border-[#E6E1D6] space-y-2 shadow-2xs"
+                  className={`p-4 rounded-2xl bg-white border border-[#E6E1D6] space-y-2.5 shadow-2xs ${
+                    isOwn
+                      ? "border-l-2 border-l-[#4A6B5D]"
+                      : "border-l-2 border-l-[#B47B44] dark:border-l-[#D49B63]"
+                  }`}
                 >
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                      <span className="font-semibold text-[#1F2937] truncate">
-                        {note.author_name}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#EBF1EE] text-[#4A6B5D] text-[10px] font-medium">
-                        {rangeLabel}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#F4F1EA] text-[#6B7280] text-[10px] font-medium truncate max-w-[140px]">
-                        {formatVisibilityLabel(note)}
-                      </span>
+                  <div className="flex items-start justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {isOwn ? (
+                        <Avatar
+                          name={note.author_name}
+                          avatarUrl={note.author_avatar_url}
+                          sizePx={26}
+                          className="text-[10px]"
+                        />
+                      ) : (
+                        <Link
+                          href={`/members/${note.user_id}`}
+                          onClick={onClose}
+                          className="shrink-0 hover:opacity-85 transition-opacity"
+                          title={`View ${note.author_name}'s profile`}
+                        >
+                          <Avatar
+                            name={note.author_name}
+                            avatarUrl={note.author_avatar_url}
+                            sizePx={26}
+                            className="text-[10px] ring-1 ring-[#E3CFAF] dark:ring-[#5C462D]"
+                          />
+                        </Link>
+                      )}
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        {isOwn ? (
+                          <span className="font-semibold text-[#1F2937] truncate">
+                            {note.author_name}
+                          </span>
+                        ) : (
+                          <Link
+                            href={`/members/${note.user_id}`}
+                            onClick={onClose}
+                            className="font-semibold text-[#1F2937] hover:text-[#9A6533] dark:hover:text-[#D49B63] truncate transition-colors"
+                          >
+                            {note.author_name}
+                          </Link>
+                        )}
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${
+                            isOwn
+                              ? "bg-[#EBF1EE] text-[#4A6B5D]"
+                              : "bg-[#FBF6EE] dark:bg-[#282118] text-[#9A6533] dark:text-[#D49B63]"
+                          }`}
+                        >
+                          {rangeLabel}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-[#F4F1EA] text-[#6B7280] text-[10px] font-medium truncate max-w-[140px]">
+                          {isOwn ? `Yours · ${visibilityLabel}` : visibilityLabel}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 text-[11px] text-[#6B7280] shrink-0">
+                    <div className="flex items-center gap-2 text-[11px] text-[#6B7280] shrink-0 pt-0.5">
                       <span>
                         {new Date(note.created_at).toLocaleDateString(
                           undefined,
                           { month: "short", day: "numeric" }
                         )}
                       </span>
-                      {note.user_id === currentUserId && (
+                      {isOwn && (
                         <button
                           type="button"
                           onClick={() => handleDelete(note.id)}
