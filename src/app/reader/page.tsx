@@ -172,7 +172,6 @@ function ReaderContent() {
   const [servedTranslationId, setServedTranslationId] =
     useState<BibleTranslationId>(DEFAULT_TRANSLATION);
   const [translationReady, setTranslationReady] = useState(false);
-  const [translationName, setTranslationName] = useState("Berean Standard Bible");
   const [verses, setVerses] = useState<BibleVerse[]>([]);
   const [loadingText, setLoadingText] = useState(true);
   const [textError, setTextError] = useState<string | null>(null);
@@ -187,8 +186,6 @@ function ReaderContent() {
         const saved = localStorage.getItem(TRANSLATION_STORAGE_KEY);
         if (isValidTranslation(saved)) {
           setTranslation(saved);
-          const meta = BIBLE_TRANSLATIONS.find((t) => t.id === saved);
-          if (meta) setTranslationName(meta.name);
         }
       } catch {
         // Ignore storage read errors
@@ -288,7 +285,6 @@ function ReaderContent() {
   const handleTranslationChange = (next: BibleTranslationId) => {
     setTranslation(next);
     const meta = getTranslationMeta(next);
-    setTranslationName(meta.name);
     try {
       localStorage.setItem(TRANSLATION_STORAGE_KEY, next);
     } catch {
@@ -385,9 +381,6 @@ function ReaderContent() {
         .then((res) => {
           if (!cancelled) {
             setVerses(res.verses);
-            if (res.translation_name) {
-              setTranslationName(res.translation_name);
-            }
             if (res.translation_id && isValidTranslation(res.translation_id)) {
               setServedTranslationId(res.translation_id);
             } else {
@@ -1174,18 +1167,91 @@ function ReaderContent() {
         audioTrack ? "pb-64" : "pb-36"
       }`}
     >
-      <div className="flex items-center justify-end">
+      {/* Top Reader Utility Bar: Translation, Bookmarks, Audio + Theme/Settings */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {/* Translation Selector Pill */}
+          <button
+            type="button"
+            onClick={() => setOpenSelector("translation")}
+            aria-label="Select Bible Translation"
+            aria-haspopup="dialog"
+            aria-expanded={openSelector === "translation"}
+            className="h-8 inline-flex items-center gap-1 bg-white border border-[#E6E1D6] hover:bg-[#F4F1EA] rounded-full px-2.5 text-xs font-semibold text-[#4A6B5D] shadow-2xs transition-colors shrink-0 whitespace-nowrap cursor-pointer"
+          >
+            <span>
+              {BIBLE_TRANSLATIONS.find((t) => t.id === translation)
+                ?.shortLabel || translation}
+            </span>
+            <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+          </button>
+
+          {/* Quick Bookmarks Sheet Trigger */}
+          <button
+            type="button"
+            onClick={() => setBookmarksOpen(true)}
+            aria-label="Open Bookmarks"
+            aria-haspopup="dialog"
+            aria-expanded={bookmarksOpen}
+            className={`h-8 inline-flex items-center justify-center gap-1.5 bg-white border border-[#E6E1D6] hover:bg-[#F4F1EA] rounded-full text-xs font-semibold text-[#4A6B5D] shadow-2xs transition-colors shrink-0 cursor-pointer ${
+              bookmarks.length > 0 ? "px-2.5" : "w-8"
+            }`}
+          >
+            <Bookmark className="w-3.5 h-3.5 shrink-0" />
+            {bookmarks.length > 0 && (
+              <span className="text-[11px]">{bookmarks.length}</span>
+            )}
+          </button>
+
+          {/* Audio Bible Play Trigger */}
+          <button
+            type="button"
+            onClick={handleListenClick}
+            aria-label={
+              isCurrentChapterAudio && audioIsPlaying
+                ? `Pause audio for ${book} ${chapter}`
+                : `Listen to ${book} ${chapter}`
+            }
+            title={
+              isCurrentChapterAudio && audioIsPlaying
+                ? "Pause Audio Bible"
+                : `Listen to Audio Bible (${
+                    getTranslationMeta(translation).hasAudio
+                      ? translation
+                      : "BSB"
+                  })`
+            }
+            className={`h-8 inline-flex items-center justify-center gap-1.5 rounded-full w-8 sm:w-auto sm:px-3 text-xs font-semibold shadow-2xs transition-colors shrink-0 whitespace-nowrap cursor-pointer ${
+              isCurrentChapterAudio && audioIsPlaying
+                ? "bg-[#4A6B5D] text-white hover:bg-[#3D5A4E]"
+                : "bg-white border border-[#E6E1D6] hover:bg-[#F4F1EA] text-[#4A6B5D]"
+            }`}
+          >
+            {isCurrentChapterAudio && audioIsLoading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            ) : isCurrentChapterAudio && audioIsPlaying ? (
+              <Pause className="w-3.5 h-3.5 fill-current shrink-0" />
+            ) : (
+              <Headphones className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span className="hidden sm:inline">
+              {isCurrentChapterAudio && audioIsPlaying ? "Listening" : "Listen"}
+            </span>
+          </button>
+        </div>
+
         <ThemeSettingsCluster />
       </div>
 
-      {/* Centered Compact Top Navigation Bar & Translation Selector */}
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <div className="inline-flex items-center gap-1 bg-white border border-[#E6E1D6] rounded-full p-1.5 shadow-2xs">
+      {/* Centered Chapter Navigation Capsule */}
+      <div className="flex justify-center">
+        <div className="inline-flex items-center gap-1 max-w-full bg-white border border-[#E6E1D6] rounded-full p-1 shadow-2xs">
           <button
             type="button"
             onClick={goPrevChapter}
             title="Previous Chapter"
-            className="w-8 h-8 rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] text-[#1F2937] flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="Previous Chapter"
+            className="w-8 h-8 rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] text-[#1F2937] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -1196,13 +1262,15 @@ function ReaderContent() {
             aria-label="Select Book"
             aria-haspopup="dialog"
             aria-expanded={openSelector === "book"}
-            className="px-2.5 py-1.5 rounded-full hover:bg-[#F4F1EA] text-xs font-semibold text-[#1F2937] inline-flex items-center gap-1 transition-colors cursor-pointer"
+            className="min-w-0 px-2.5 py-1.5 rounded-full hover:bg-[#F4F1EA] text-xs font-semibold text-[#1F2937] inline-flex items-center gap-1 transition-colors cursor-pointer"
           >
-            <span>{book}</span>
-            <ChevronDown className="w-3 h-3 opacity-60" />
+            <span className="truncate">{book}</span>
+            <ChevronDown className="w-3 h-3 opacity-60 shrink-0" />
           </button>
 
-          <span className="text-[#E6E1D6]">·</span>
+          <span className="text-[#E6E1D6] shrink-0" aria-hidden="true">
+            ·
+          </span>
 
           <button
             type="button"
@@ -1210,98 +1278,29 @@ function ReaderContent() {
             aria-label="Select Chapter"
             aria-haspopup="dialog"
             aria-expanded={openSelector === "chapter"}
-            className="px-2.5 py-1.5 rounded-full hover:bg-[#F4F1EA] text-xs font-semibold text-[#4A6B5D] inline-flex items-center gap-1 transition-colors cursor-pointer"
+            className="px-2.5 py-1.5 rounded-full hover:bg-[#F4F1EA] text-xs font-semibold text-[#4A6B5D] inline-flex items-center gap-1 transition-colors shrink-0 whitespace-nowrap cursor-pointer"
           >
             <span>Ch. {chapter}</span>
-            <ChevronDown className="w-3 h-3 opacity-70" />
+            <ChevronDown className="w-3 h-3 opacity-70 shrink-0" />
           </button>
 
           <button
             type="button"
             onClick={goNextChapter}
             title="Next Chapter"
-            className="w-8 h-8 rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] text-[#1F2937] flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="Next Chapter"
+            className="w-8 h-8 rounded-full bg-[#F4F1EA] hover:bg-[#EAE5DA] text-[#1F2937] flex items-center justify-center transition-colors shrink-0 cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
-
-        {/* Centered Translation Selector Pill */}
-        <button
-          type="button"
-          onClick={() => setOpenSelector("translation")}
-          aria-label="Select Bible Translation"
-          aria-haspopup="dialog"
-          aria-expanded={openSelector === "translation"}
-          className="inline-flex items-center gap-1.5 bg-white border border-[#E6E1D6] hover:bg-[#F4F1EA] rounded-full px-3.5 py-2 text-xs font-semibold text-[#4A6B5D] shadow-2xs transition-colors cursor-pointer"
-        >
-          <span>
-            {BIBLE_TRANSLATIONS.find((t) => t.id === translation)?.shortLabel ||
-              translation}
-          </span>
-          <ChevronDown className="w-3.5 h-3.5" />
-        </button>
-
-        {/* Quick Bookmarks Sheet Trigger */}
-        <button
-          type="button"
-          onClick={() => setBookmarksOpen(true)}
-          aria-label="Open Bookmarks"
-          aria-haspopup="dialog"
-          aria-expanded={bookmarksOpen}
-          className="inline-flex items-center gap-1.5 bg-white border border-[#E6E1D6] hover:bg-[#F4F1EA] rounded-full px-3 py-2 text-xs font-semibold text-[#4A6B5D] shadow-2xs transition-colors cursor-pointer"
-        >
-          <Bookmark className="w-3.5 h-3.5" />
-          {bookmarks.length > 0 && (
-            <span className="text-[11px]">{bookmarks.length}</span>
-          )}
-        </button>
-
-        {/* Audio Bible Play Trigger */}
-        <button
-          type="button"
-          onClick={handleListenClick}
-          aria-label={
-            isCurrentChapterAudio && audioIsPlaying
-              ? `Pause audio for ${book} ${chapter}`
-              : `Listen to ${book} ${chapter}`
-          }
-          title={
-            isCurrentChapterAudio && audioIsPlaying
-              ? "Pause Audio Bible"
-              : `Listen to Audio Bible (${
-                  getTranslationMeta(translation).hasAudio ? translation : "BSB"
-                })`
-          }
-          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
-            isCurrentChapterAudio && audioIsPlaying
-              ? "bg-[#4A6B5D] text-white hover:bg-[#3D5A4E]"
-              : "bg-white border border-[#E6E1D6] hover:bg-[#F4F1EA] text-[#4A6B5D]"
-          }`}
-        >
-          {isCurrentChapterAudio && audioIsLoading ? (
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : isCurrentChapterAudio && audioIsPlaying ? (
-            <Pause className="w-3.5 h-3.5 fill-current" />
-          ) : (
-            <Headphones className="w-3.5 h-3.5" />
-          )}
-          <span className="hidden sm:inline">
-            {isCurrentChapterAudio && audioIsPlaying ? "Listening" : "Listen"}
-          </span>
-        </button>
       </div>
 
       {/* Chapter Title Banner */}
       <div className="text-center space-y-2">
-        <div className="space-y-1">
-          <h1 className="font-editorial text-3xl font-medium text-[#1F2937] tracking-tight">
-            {book} {chapter}
-          </h1>
-          <p className="text-[11px] text-[#6B7280]">
-            {translationName} · Tap any verse to highlight, bookmark, reflect, or copy
-          </p>
-        </div>
+        <h1 className="font-editorial text-3xl font-medium text-[#1F2937] tracking-tight">
+          {book} {chapter}
+        </h1>
 
         {/* "Borrowed Bible" Chapter Fellowship Pill + Visual Toggle Switch */}
         {fellowshipNotes.length > 0 && (
