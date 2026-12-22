@@ -1,6 +1,6 @@
 # Selah (Bible Community) — Mission & Features Guide
 
-*Last Updated: 2026-12-21 | Version: v1.4.0*
+*Last Updated: 2026-12-21 | Version: v1.4.1*
 
 **A quiet, grace-centered Bible reading and small-group fellowship app.**
 

@@ -11,6 +11,13 @@ and all releases adhere to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.4.1] — 2026-12-21
+
+### Fixed
+- **Mobile Reader Header Layout (PR `#220`):** Reorganized `/reader` header controls into two non-wrapping rows — moving Translation (`BSB`), Bookmarks, and Audio Bible triggers into the top utility bar alongside `ThemeSettingsCluster` and giving the `Prev / Book / Chapter / Next` capsule its own centered, truncation-safe row — and removed the redundant chapter subtitle line so controls fit cleanly on a single line across narrow mobile (`360×800`), standard mobile (`390×844`), and desktop viewports.
+
+---
+
 ## [1.4.0] — 2026-12-21
 
 ### Added
@@ -86,7 +93,8 @@ and all releases adhere to [Semantic Versioning](https://semver.org/).
 ### Added
 - Initial release of **Bible Community (Selah)**: distraction-free Scripture Reader (BSB, WEB, KJV, ASV), preset & custom reading plans with Sabbath rest days, private Journey & milestones, invite-only Circles (max 12) with Realtime group chat, threaded replies, Prayer Board, collaborative TipTap Docs, handwritten notebook photo OCR (`tesseract.js`), 1-on-1 Friend DMs, Gentle Rings with Web Push notifications, Onboarding wizard, and Light/Dark warm paper themes.
 
-[Unreleased]: https://github.com/YangAaronJr/bible-community/compare/v1.4.0...staging
+[Unreleased]: https://github.com/YangAaronJr/bible-community/compare/v1.4.1...staging
+[1.4.1]: https://github.com/YangAaronJr/bible-community/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/YangAaronJr/bible-community/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/YangAaronJr/bible-community/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/YangAaronJr/bible-community/compare/v1.2.0...v1.3.0
