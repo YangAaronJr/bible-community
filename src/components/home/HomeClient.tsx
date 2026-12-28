@@ -36,7 +36,10 @@ import {
   READING_PLAN_PRESETS,
   chapterKey,
   combineDailyReadings,
+  formatLocalDateKey,
+  formatShortCalendarDate,
   getNextUnreadChapters,
+  getScheduledCircleReading,
   getScheduleSequence,
   isPresetPlanId,
   isRestDay,
@@ -402,7 +405,7 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
     ] = await Promise.all([
       supabase
         .from("circles")
-        .select("id, name, avatar_url, shared_plan_id")
+        .select("id, name, avatar_url, shared_plan_id, shared_plan_start_date")
         .in("id", circleIds),
       supabase
         .from("messages")
@@ -463,6 +466,7 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
                 source: "circle",
                 circleId: c.id,
                 circleName: c.name,
+                startDate: c.shared_plan_start_date ?? null,
               }
             : {
                 id: `circle-${c.id}`,
@@ -474,6 +478,7 @@ async function fetchHomeSnapshot(): Promise<HomeSnapshot> {
                 source: "circle",
                 circleId: c.id,
                 circleName: c.name,
+                startDate: c.shared_plan_start_date ?? null,
               };
         break;
       }
@@ -1141,6 +1146,7 @@ export default function HomeClient({
               source: "circle",
               circleId: u.circleId,
               circleName: u.circleName,
+              startDate: formatLocalDateKey(),
             }
           : {
               id: `circle-${u.circleId}`,
@@ -1152,6 +1158,7 @@ export default function HomeClient({
               source: "circle",
               circleId: u.circleId,
               circleName: u.circleName,
+              startDate: formatLocalDateKey(),
             }
       );
       if (typeof window !== "undefined") {
@@ -1163,10 +1170,14 @@ export default function HomeClient({
 
   async function handleRestoreCirclePlanUpdate(u: CirclePlanUpdate) {
     if (!canRestorePreviousPlan(u)) return;
+    const restoredStartDate = u.previousPlanId ? formatLocalDateKey() : null;
     const supabase = createClient();
     const { error } = await supabase
       .from("circles")
-      .update({ shared_plan_id: u.previousPlanId })
+      .update({
+        shared_plan_id: u.previousPlanId,
+        shared_plan_start_date: restoredStartDate,
+      })
       .eq("id", u.circleId);
 
     if (error) return;
@@ -1199,6 +1210,7 @@ export default function HomeClient({
                 source: "circle",
                 circleId: u.circleId,
                 circleName: u.circleName,
+                startDate: restoredStartDate,
               }
             : {
                 id: `circle-${u.circleId}`,
@@ -1210,6 +1222,7 @@ export default function HomeClient({
                 source: "circle",
                 circleId: u.circleId,
                 circleName: u.circleName,
+                startDate: restoredStartDate,
               }
         );
       }
@@ -1253,13 +1266,17 @@ export default function HomeClient({
   const personalRest = Boolean(
     activeCustomSchedule && isRestDay(activeCustomSchedule.rest_days)
   );
-  const circleRest = Boolean(
-    activeCirclePlan && isRestDay(activeCirclePlan.restDays)
-  );
-  const isCirclePlanComplete = Boolean(
-    activeCirclePlan &&
-      computePlanProgress(circleSequence, circlePlanCompletedKeys).isComplete
-  );
+  const circleSchedule = activeCirclePlan
+    ? getScheduledCircleReading({
+        sequence: circleSequence,
+        chaptersPerDay: activeCirclePlan.chaptersPerDay,
+        restDays: activeCirclePlan.restDays,
+        startDate: activeCirclePlan.startDate,
+      })
+    : null;
+  const circleRest = circleSchedule?.status === "rest";
+  const isCirclePlanComplete = circleSchedule?.status === "completed";
+  const isCirclePlanUpcoming = circleSchedule?.status === "upcoming";
 
   const personalChapters =
     planResting || personalRest || isPersonalPlanComplete
@@ -1285,14 +1302,7 @@ export default function HomeClient({
           );
 
   const circleChapters =
-    !activeCirclePlan || circleRest || isCirclePlanComplete
-      ? []
-      : getNextUnreadChapters(
-          circleSequence,
-          circlePlanCompletedKeys,
-          activeCirclePlan.chaptersPerDay,
-          recentlyCompletedKeys
-        );
+    circleSchedule?.status === "reading" ? circleSchedule.chapters : [];
 
   const combinedReadings = combineDailyReadings(
     personalChapters,
@@ -1475,15 +1485,43 @@ export default function HomeClient({
               </span>
               <div>
                 <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#4A6B5D]">
-                  Circle Plan Completed
+                  Circle Plan Finished
                 </span>
                 <h2 className="font-editorial text-xl font-semibold text-[#1F2937] mt-0.5">
                   {activeCirclePlan?.title || "Shared Circle Plan"}
                 </h2>
                 <p className="text-xs text-[#6B7280] mt-1 max-w-sm mx-auto">
-                  You&apos;ve finished all {circleSequence.length} chapters in{" "}
-                  <strong>{activeCirclePlan?.circleName || "your Circle"}</strong>
-                  &apos;s plan.
+                  <strong>{activeCirclePlan?.circleName || "Your Circle"}</strong>{" "}
+                  has finished this reading plan. Open the Reader freely or pick
+                  your next plan together.
+                </p>
+              </div>
+              <div className="pt-1">
+                <Link
+                  href="/reader"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#F4F1EA] hover:bg-[#EAE5DA] border border-[#E6E1D6] text-xs font-medium text-[#1F2937]"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-[#4A6B5D]" />
+                  <span>Open Reader Freely</span>
+                </Link>
+              </div>
+            </div>
+          ) : combinedReadings.length === 0 && !personalRest && !circleRest && isCirclePlanUpcoming && circleSchedule ? (
+            <div className="text-center py-2 space-y-3">
+              <span className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-[#EBF1EE] text-[#4A6B5D] mx-auto">
+                <BookOpen className="w-5 h-5" />
+              </span>
+              <div>
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#4A6B5D]">
+                  Circle Plan Upcoming
+                </span>
+                <h2 className="font-editorial text-xl font-semibold text-[#1F2937] mt-0.5">
+                  Starts {formatShortCalendarDate(circleSchedule.startDateKey)}
+                </h2>
+                <p className="text-xs text-[#6B7280] mt-1 max-w-sm mx-auto">
+                  <strong>{activeCirclePlan?.circleName || "Your Circle"}</strong>{" "}
+                  will begin <strong>{activeCirclePlan?.title}</strong> together
+                  on {formatShortCalendarDate(circleSchedule.startDateKey)}.
                 </p>
               </div>
               <div className="pt-1">

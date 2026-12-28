@@ -11,6 +11,15 @@ and all releases adhere to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.4.2] — 2026-12-28
+
+### Fixed
+- **Calendar-Synced Circle Plans (`#223`, PR `#224`, Migration `025`):** Added `shared_plan_start_date` to `public.circles` (backfilling active Circle plans to `CURRENT_DATE`) and switched Circle Plans to advance together by calendar date while Personal Plans stay self-paced—missed days are gently skipped without backlog, checked-off chapters stay marked as read all day until tomorrow, and Circle Plans end on schedule for everyone.
+- **Circle Plan Start Date & Multi-Passage Card Polish (`#223`, PR `#224`):** Added a **Shared Start Date** picker (defaulting to today; supports past, today, or future dates) with **Save** and **Discard** buttons in Circle Settings, surfaced schedule status on `/plans`, and grouped multi-book reading days (such as *Gospels + Psalms*) into clean, individually tappable passage rows on Circle Home instead of a cross-book dash.
+- **Circle Navigation Header Cleanup (`#223`, PR `#224`):** Moved **Settings** into the Circle underline tab bar (`Home · Chat · Prayer · Docs · Settings`) to remove the duplicate settings gear icon next to `ThemeSettingsCluster`.
+
+---
+
 ## [1.4.1] — 2026-12-21
 
 ### Fixed
@@ -93,7 +102,8 @@ and all releases adhere to [Semantic Versioning](https://semver.org/).
 ### Added
 - Initial release of **Bible Community (Selah)**: distraction-free Scripture Reader (BSB, WEB, KJV, ASV), preset & custom reading plans with Sabbath rest days, private Journey & milestones, invite-only Circles (max 12) with Realtime group chat, threaded replies, Prayer Board, collaborative TipTap Docs, handwritten notebook photo OCR (`tesseract.js`), 1-on-1 Friend DMs, Gentle Rings with Web Push notifications, Onboarding wizard, and Light/Dark warm paper themes.
 
-[Unreleased]: https://github.com/YangAaronJr/bible-community/compare/v1.4.1...staging
+[Unreleased]: https://github.com/YangAaronJr/bible-community/compare/v1.4.2...staging
+[1.4.2]: https://github.com/YangAaronJr/bible-community/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/YangAaronJr/bible-community/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/YangAaronJr/bible-community/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/YangAaronJr/bible-community/compare/v1.3.0...v1.3.1

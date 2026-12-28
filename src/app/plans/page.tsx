@@ -36,6 +36,8 @@ import {
   READING_PLAN_PRESETS,
   WEEKDAYS,
   chapterKey,
+  formatShortCalendarDate,
+  getScheduledCircleReading,
   isPresetPlanId,
   parseSharedPlan,
   resolveTrackSequence,
@@ -63,6 +65,7 @@ interface CirclePlanRow {
   id: string;
   name: string;
   shared_plan_id: string | null;
+  shared_plan_start_date: string | null;
 }
 
 type PlanSwitchTarget =
@@ -225,7 +228,7 @@ export default function PlansPage() {
         .order("created_at", { ascending: false }),
       supabase
         .from("circle_members")
-        .select("circles ( id, name, shared_plan_id )")
+        .select("circles ( id, name, shared_plan_id, shared_plan_start_date )")
         .eq("user_id", user.id),
       supabase
         .from("profiles")
@@ -1150,15 +1153,32 @@ export default function PlansPage() {
                   parsed.kind === "preset"
                     ? parsed.preset.dailyTargetCount
                     : parsed.custom.chaptersPerDay;
+                const restDays =
+                  parsed.kind === "custom" ? parsed.custom.restDays : [];
                 const restLabels =
-                  parsed.kind === "custom" && parsed.custom.restDays.length > 0
-                    ? parsed.custom.restDays
+                  restDays.length > 0
+                    ? restDays
                         .map(
                           (d) => WEEKDAYS.find((w) => w.day === d)?.short || ""
                         )
                         .filter(Boolean)
                         .join(", ")
                     : null;
+                const schedule = getScheduledCircleReading({
+                  sequence: seq,
+                  chaptersPerDay: daily,
+                  restDays,
+                  startDate: circle.shared_plan_start_date,
+                });
+                const startDateLabel = formatShortCalendarDate(
+                  schedule.startDateKey
+                );
+                const scheduleSummary =
+                  schedule.status === "upcoming"
+                    ? `Starts ${startDateLabel}`
+                    : schedule.status === "completed"
+                      ? `Finished · Started ${startDateLabel}`
+                      : `Day ${schedule.dayNumber}/${schedule.totalReadingDays} · Started ${startDateLabel}`;
                 const isExpanded = expandedPlanIds.has(`circle-${circle.id}`);
 
                 return (
@@ -1215,6 +1235,7 @@ export default function PlansPage() {
                       <p className="text-xs text-[#6B7280] dark:text-[#A1A19A]">
                         {daily} ch/day · {done}/{seq.length} ({pct}%)
                         {restLabels ? ` · Rest: ${restLabels}` : ""}
+                        {` · ${scheduleSummary}`}
                       </p>
                     )}
                   </div>
