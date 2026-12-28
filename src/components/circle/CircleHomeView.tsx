@@ -14,7 +14,11 @@ import {
 } from "lucide-react";
 import { getInitials } from "@/components/ui/Navbar";
 import { OliveBranchMark } from "@/components/ui/MinimalIllustrations";
+import ConcludedPrayerPrompt, {
+  type ConcludedPrayerCandidate,
+} from "@/components/circle/ConcludedPrayerPrompt";
 import NextGatheringCard from "@/components/circle/NextGatheringCard";
+import PinnedVerseCard from "@/components/circle/PinnedVerseCard";
 import {
   buildCircleUpdates,
   CIRCLE_UPDATES_WINDOW_MS,
@@ -62,6 +66,7 @@ interface CircleHomeViewProps {
   onOpenChat: () => void;
   onOpenPrayer: () => void;
   onOpenDocs: () => void;
+  onOpenStones: () => void;
   onOpenSettings: () => void;
 }
 
@@ -75,12 +80,16 @@ export default function CircleHomeView({
   onOpenChat,
   onOpenPrayer,
   onOpenDocs,
+  onOpenStones,
   onOpenSettings,
 }: CircleHomeViewProps) {
   const [readingSummary, setReadingSummary] = useState<ReadingSummary | null>(
     null
   );
   const [updates, setUpdates] = useState<CircleUpdateItem[]>([]);
+  const [circlePrayers, setCirclePrayers] = useState<
+    ConcludedPrayerCandidate[]
+  >([]);
   const [togglingPrayerIds, setTogglingPrayerIds] = useState<Set<string>>(
     () => new Set()
   );
@@ -194,6 +203,7 @@ export default function CircleHomeView({
 
     // 2. Fetch prayer updates & user's own prayer responses for active prayers
     const prayersList = prayerRows || [];
+    setCirclePrayers(prayersList);
     const prayerIds = prayersList.map((p) => p.id);
     let prayerUpdatesList: RawCirclePrayerUpdate[] = [];
     let prayedSet = new Set<string>();
@@ -518,12 +528,29 @@ export default function CircleHomeView({
         )}
       </section>
 
-      {/* Next Gathering Card */}
+      {/* Pinned Verse of the Week (#212) */}
+      <PinnedVerseCard
+        circleId={circle.id}
+        members={members}
+        currentUserId={currentUserId}
+      />
+
+      {/* Next Gathering Card (#215) */}
       <NextGatheringCard
         circleId={circle.id}
         circleName={circle.name}
         members={members}
         currentUserId={currentUserId}
+        onOpenDocs={onOpenDocs}
+        onOpenPrayer={onOpenPrayer}
+        onOpenStones={onOpenStones}
+      />
+
+      {/* Gentle Prayer Check-In for user's own concluded timed prayers */}
+      <ConcludedPrayerPrompt
+        prayers={circlePrayers}
+        currentUserId={currentUserId}
+        onUpdated={() => void loadHomeData()}
       />
 
       {/* Scrollable Circle Updates Stream */}

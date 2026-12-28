@@ -59,7 +59,7 @@ Most modern reading apps optimize for engagement using resetting streaks, timers
 | **Scripture Reader** | Distraction-free reading across **9 open-licensed translations** (**BSB**, **WEB**, **NET**, **FBV**, **LEB**, **LSV**, **KJV**, **ASV**, **YLT**) via HelloAO with `bible-api.com` fallback, persistent IndexedDB offline caching + attribution, persistent **Audio Bible Player** (BSB narrators, `0.75x`–`2x` speed, auto-advance & Media Session controls), multi-verse selection tray, color highlights, bookmarks, copy/share, pinch-to-zoom text sizing, verse-anchored reflections (`private`, `friends`, `circles`, or `friends_and_circles`), and **"Borrowed Bible" Fellowship Margins** (toggleable chapter fellowship sheet, source filtering, and warm overlapping avatar indicators). |
 | **Reading Plan Lifecycle** | Self-paced personal plans (*New Testament in 90 Days*, *Gospels + Psalms*, or custom book/pace builders) alongside calendar-synced Circle Plans (`shared_plan_start_date`) so groups stay on the same passage each day without missed-day backlog, Sabbath rest days, per-plan progress tracking (`plan_chapter_progress`), restart/rest states, optional seeding from lifetime history, and completed plan archives. |
 | **Private Journey** | Strictly private cumulative stats, a 66-book **Waystone Trail**, inline chapter notes, searchable Notes view, and Saved highlights/bookmarks tab. |
-| **Small-Group Circles** | Invite-only groups (max 12) with Circle Home dashboard, **Next Gathering** card (RSVP + RFC 5545 `.ics` calendar export), real-time Group Chat with threaded replies, Prayer Board with timeline updates, collaborative TipTap Docs with conflict resolution, and handwritten notebook photo OCR (`tesseract.js`). |
+| **Small-Group Circles** | Invite-only groups (max 12) with Circle Home dashboard, pinned **Verse of the Week**, **Next Gathering** card (RSVP, RFC 5545 `.ics` export, linked Scripture passage & Circle Doc, and gentle post-gathering prompt), **Stones of Remembrance** mosaic (answered prayers, praise/testimony stones & finished-book milestones), real-time Group Chat with threaded replies, Prayer Board with timeline updates, collaborative TipTap Docs with conflict resolution, and handwritten notebook photo OCR (`tesseract.js`). |
 | **Friends, DMs & Push** | Friend-code connections, private 1-on-1 DMs, Member Profiles, Gentle Rings (10-minute DB-enforced cooldown), and Web Push notifications via Service Worker (`public/sw.js`). |
 | **PWA & Theme** | Installable Progressive Web App with warm paper Light mode (`#FAF9F6`) and harmonized Dark mode (`#141413`) supporting Light / Dark / System preferences. |
 
@@ -87,7 +87,7 @@ flowchart TB
   Proxy["Next.js Proxy\n(src/proxy.ts -> session refresh)"]
   Api["Next.js Route Handlers\n(/api/notifications/push, /api/rings/notify, /auth/callback)"]
   SupaAuth["Supabase Auth"]
-  SupaDB["Supabase Postgres + RLS\n(Migrations 001–025 + Triggers + RPCs)"]
+  SupaDB["Supabase Postgres + RLS\n(Migrations 001–026 + Triggers + RPCs)"]
   SupaRT["Supabase Realtime\n(Postgres Changes)"]
   SupaStore["Supabase Storage\n(avatars, circle-avatars, notebook-uploads)"]
   BibleAPI["External Scripture APIs\n(HelloAO -> bible-api.com fallback)"]
@@ -143,7 +143,7 @@ bible-community/
 │       ├── types/             # Generated/typed DB & Circle interfaces
 │       └── ui/                # Theme, nav-mode & relative-time helpers
 └── supabase/
-    └── migrations/            # Ordered SQL migrations (001 through 025)
+    └── migrations/            # Ordered SQL migrations (001 through 026)
 ```
 
 ---
@@ -153,7 +153,7 @@ bible-community/
 ### Prerequisites
 
 - **Node.js 20+** and `npm`
-- A [Supabase](https://supabase.com) project with all SQL migrations in [`supabase/migrations/`](./supabase/migrations) applied in order (`001` through `025`)
+- A [Supabase](https://supabase.com) project with all SQL migrations in [`supabase/migrations/`](./supabase/migrations) applied in order (`001` through `026`)
 
 ### Local Setup
 

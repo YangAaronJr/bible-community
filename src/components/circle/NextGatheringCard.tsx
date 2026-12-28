@@ -1,15 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
+  ArrowRight,
+  BookOpen,
   Calendar,
   CalendarPlus,
   Check,
   Clock,
   ExternalLink,
+  FileText,
+  Heart,
   MapPin,
   Pencil,
   Repeat,
+  Sparkles,
   Trash2,
   Video,
   X,
@@ -19,6 +25,7 @@ import {
   computeNextOccurrenceIso,
   downloadGatheringIcs,
   formatGatheringDateTime,
+  formatGatheringPassageLabel,
   formatRecurrenceLabel,
   isGatheringPast,
   normalizeMeetingUrl,
@@ -28,14 +35,23 @@ import {
   type GatheringRecurrence,
   type GatheringRsvpStatus,
 } from "@/lib/circle/gatherings";
+import { BIBLE_BOOKS } from "@/lib/plans/reading-plans";
 import { createClient } from "@/lib/supabase/client";
 import type { CircleMemberProfile } from "@/lib/types/circle";
+
+interface CircleDocOption {
+  id: string;
+  title: string;
+}
 
 interface NextGatheringCardProps {
   circleId: string;
   circleName: string;
   members: CircleMemberProfile[];
   currentUserId: string;
+  onOpenDocs?: () => void;
+  onOpenPrayer?: () => void;
+  onOpenStones?: () => void;
 }
 
 const DURATION_OPTIONS = [
@@ -69,9 +85,13 @@ export default function NextGatheringCard({
   circleName,
   members,
   currentUserId,
+  onOpenDocs,
+  onOpenPrayer,
+  onOpenStones,
 }: NextGatheringCardProps) {
   const [gathering, setGathering] = useState<CircleGathering | null>(null);
   const [rsvps, setRsvps] = useState<CircleGatheringRsvp[]>([]);
+  const [circleDocs, setCircleDocs] = useState<CircleDocOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [rsvpBusy, setRsvpBusy] = useState(false);
   const [rsvpError, setRsvpError] = useState<string | null>(null);
@@ -86,6 +106,9 @@ export default function NextGatheringCard({
   const [meetingUrl, setMeetingUrl] = useState("");
   const [notes, setNotes] = useState("");
   const [recurrence, setRecurrence] = useState<GatheringRecurrence>("none");
+  const [passageBook, setPassageBook] = useState("");
+  const [passageChapter, setPassageChapter] = useState(1);
+  const [linkedDocId, setLinkedDocId] = useState("");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,15 +125,25 @@ export default function NextGatheringCard({
       // Include a 12-hour lookback so in-progress gatherings (max 720m duration) are captured
       const lookbackIso = new Date(nowMs - 12 * 60 * 60 * 1000).toISOString();
 
-      const { data: upcomingRows, error: upcomingError } = await supabase
-        .from("circle_gatherings")
-        .select("*")
-        .eq("circle_id", circleId)
-        .gte("starts_at", lookbackIso)
-        .order("starts_at", { ascending: true })
-        .limit(10);
+      const [{ data: upcomingRows, error: upcomingError }, { data: docRows }] =
+        await Promise.all([
+          supabase
+            .from("circle_gatherings")
+            .select("*")
+            .eq("circle_id", circleId)
+            .gte("starts_at", lookbackIso)
+            .order("starts_at", { ascending: true })
+            .limit(10),
+          supabase
+            .from("circle_docs")
+            .select("id, title")
+            .eq("circle_id", circleId)
+            .order("updated_at", { ascending: false })
+            .limit(30),
+        ]);
 
       if (isCancelled?.()) return;
+      setCircleDocs((docRows as CircleDocOption[] | null) ?? []);
 
       let chosen: CircleGathering | null = null;
       if (!upcomingError && upcomingRows && upcomingRows.length > 0) {
@@ -205,6 +238,9 @@ export default function NextGatheringCard({
     setMeetingUrl("");
     setNotes("");
     setRecurrence("none");
+    setPassageBook("");
+    setPassageChapter(1);
+    setLinkedDocId("");
     setError(null);
     setModalOpen(true);
   };
@@ -218,6 +254,9 @@ export default function NextGatheringCard({
     setMeetingUrl(g.meeting_url ?? "");
     setNotes(g.notes ?? "");
     setRecurrence(g.recurrence);
+    setPassageBook(g.passage_book ?? "");
+    setPassageChapter(g.passage_chapter ?? 1);
+    setLinkedDocId(g.linked_doc_id ?? "");
     setError(null);
     setModalOpen(true);
   };
@@ -232,6 +271,9 @@ export default function NextGatheringCard({
     setMeetingUrl(g.meeting_url ?? "");
     setNotes(g.notes ?? "");
     setRecurrence(g.recurrence);
+    setPassageBook(g.passage_book ?? "");
+    setPassageChapter(g.passage_chapter ?? 1);
+    setLinkedDocId(g.linked_doc_id ?? "");
     setError(null);
     setModalOpen(true);
   };
@@ -268,6 +310,9 @@ export default function NextGatheringCard({
       meeting_url: normalizedUrl,
       notes: notes.trim() || null,
       recurrence,
+      passage_book: passageBook || null,
+      passage_chapter: passageBook ? Math.max(1, passageChapter) : null,
+      linked_doc_id: linkedDocId || null,
       updated_at: new Date().toISOString(),
     };
 
@@ -391,6 +436,18 @@ export default function NextGatheringCard({
   const safeMeetingUrl = gathering
     ? normalizeMeetingUrl(gathering.meeting_url)
     : null;
+  const passageLabel = gathering
+    ? formatGatheringPassageLabel(
+        gathering.passage_book,
+        gathering.passage_chapter
+      )
+    : null;
+  const linkedDoc = gathering?.linked_doc_id
+    ? circleDocs.find((d) => d.id === gathering.linked_doc_id) ?? null
+    : null;
+  const selectedBookMeta = passageBook
+    ? BIBLE_BOOKS.find((b) => b.name === passageBook) ?? null
+    : null;
 
   return (
     <>
@@ -485,6 +542,34 @@ export default function NextGatheringCard({
                   {gathering.notes}
                 </p>
               )}
+
+              {(passageLabel || linkedDoc) && (
+                <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                  {passageLabel && gathering.passage_book && (
+                    <Link
+                      href={`/reader?book=${encodeURIComponent(gathering.passage_book)}&chapter=${gathering.passage_chapter ?? 1}`}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#EBF1EE] dark:bg-[#1E2822] border border-[#CFE0D6] dark:border-[#2F4035] text-[11px] font-medium text-[#3D5A4E] dark:text-[#7C9A82] hover:opacity-85 transition-opacity"
+                    >
+                      <BookOpen className="w-3 h-3 shrink-0" />
+                      <span>{passageLabel}</span>
+                      <ArrowRight className="w-3 h-3 shrink-0" />
+                    </Link>
+                  )}
+                  {linkedDoc && onOpenDocs && (
+                    <button
+                      type="button"
+                      onClick={onOpenDocs}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#F4F1EA] dark:bg-[#232320] border border-[#E6E1D6] dark:border-[#2C2C28] text-[11px] font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:border-[#CFE0D6] transition-colors cursor-pointer"
+                    >
+                      <FileText className="w-3 h-3 shrink-0 text-[#4A6B5D] dark:text-[#7C9A82]" />
+                      <span className="truncate max-w-[160px]">
+                        {linkedDoc.title}
+                      </span>
+                      <ArrowRight className="w-3 h-3 shrink-0 text-[#6B7280]" />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Simple RSVP controls + member avatars */}
@@ -557,6 +642,45 @@ export default function NextGatheringCard({
               </div>
             )}
 
+            {/* Gentle Post-Gathering Prompt */}
+            {past && (
+              <div className="rounded-xl bg-[#FAF9F6] dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2C2C28] p-3 space-y-2">
+                <p className="text-xs text-[#6B7280] dark:text-[#A1A19A]">
+                  How was your time together? Capture a takeaway while it&apos;s fresh:
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onOpenPrayer && (
+                    <button
+                      type="button"
+                      onClick={onOpenPrayer}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] text-[11px] font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:border-[#CFE0D6] transition-colors cursor-pointer"
+                    >
+                      <Heart className="w-3 h-3 text-[#4A6B5D] dark:text-[#7C9A82]" />
+                      <span>Add Prayer</span>
+                    </button>
+                  )}
+                  {onOpenStones && (
+                    <button
+                      type="button"
+                      onClick={onOpenStones}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] text-[11px] font-medium text-[#1F2937] dark:text-[#F3F2EE] hover:border-[#CFE0D6] transition-colors cursor-pointer"
+                    >
+                      <Sparkles className="w-3 h-3 text-[#C2964B] dark:text-[#E2B354]" />
+                      <span>Add a Stone</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => openScheduleNextModal(gathering)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#EBF1EE] dark:bg-[#1E2822] border border-[#CFE0D6] dark:border-[#2F4035] text-[11px] font-semibold text-[#3D5A4E] dark:text-[#7C9A82] hover:opacity-85 transition-opacity cursor-pointer"
+                  >
+                    <CalendarPlus className="w-3 h-3" />
+                    <span>Schedule next</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* Footer actions */}
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#F0ECE3]">
               <button
@@ -567,16 +691,6 @@ export default function NextGatheringCard({
                 <CalendarPlus className="w-3.5 h-3.5" />
                 <span>Add to Calendar (.ics)</span>
               </button>
-
-              {past && (
-                <button
-                  type="button"
-                  onClick={() => openScheduleNextModal(gathering)}
-                  className="text-xs font-semibold text-[#4A6B5D] hover:opacity-80 cursor-pointer"
-                >
-                  Schedule next →
-                </button>
-              )}
             </div>
           </div>
         )}
@@ -712,6 +826,72 @@ export default function NextGatheringCard({
                     );
                   })}
                 </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                    Scripture Passage (optional)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={passageBook}
+                      onChange={(e) => {
+                        const nextBook = e.target.value;
+                        setPassageBook(nextBook);
+                        const meta = BIBLE_BOOKS.find(
+                          (b) => b.name === nextBook
+                        );
+                        if (meta && passageChapter > meta.chapters) {
+                          setPassageChapter(1);
+                        }
+                      }}
+                      className="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-white border border-[#E6E1D6] text-xs text-[#1F2937] focus:outline-none focus:border-[#4A6B5D]"
+                    >
+                      <option value="">None</option>
+                      {BIBLE_BOOKS.map((b) => (
+                        <option key={b.name} value={b.name}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                    {passageBook && (
+                      <input
+                        type="number"
+                        min={1}
+                        max={selectedBookMeta?.chapters ?? 150}
+                        value={passageChapter}
+                        onChange={(e) =>
+                          setPassageChapter(
+                            Math.max(1, Number(e.target.value) || 1)
+                          )
+                        }
+                        aria-label="Chapter"
+                        className="w-16 px-2 py-2 rounded-xl bg-white border border-[#E6E1D6] text-xs text-[#1F2937] focus:outline-none focus:border-[#4A6B5D]"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {circleDocs.length > 0 && (
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                      Study Doc (optional)
+                    </label>
+                    <select
+                      value={linkedDocId}
+                      onChange={(e) => setLinkedDocId(e.target.value)}
+                      className="w-full px-2.5 py-2 rounded-xl bg-white border border-[#E6E1D6] text-xs text-[#1F2937] focus:outline-none focus:border-[#4A6B5D]"
+                    >
+                      <option value="">None</option>
+                      {circleDocs.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1">
