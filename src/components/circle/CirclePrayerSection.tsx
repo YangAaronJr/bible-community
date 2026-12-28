@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import {
+  ArrowRight,
   Calendar,
   CheckCircle2,
   ChevronDown,
@@ -11,9 +12,11 @@ import {
   Loader2,
   MessageSquarePlus,
   Send,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { getInitials } from "@/components/ui/Navbar";
+import ConcludedPrayerPrompt from "@/components/circle/ConcludedPrayerPrompt";
 import {
   computePrayerExpiresAt,
   formatPrayerWindowLabel,
@@ -57,6 +60,7 @@ interface CirclePrayerSectionProps {
   members: CircleMemberProfile[];
   currentUserId: string;
   onSelectMember?: (member: CircleMemberProfile) => void;
+  onOpenStones?: () => void;
 }
 
 function formatPrayerTime(iso: string): string {
@@ -73,6 +77,7 @@ export default function CirclePrayerSection({
   members,
   currentUserId,
   onSelectMember,
+  onOpenStones,
 }: CirclePrayerSectionProps) {
   const [requests, setRequests] = useState<PrayerRequestRow[]>([]);
   const [responsesByPrayer, setResponsesByPrayer] = useState<
@@ -84,7 +89,7 @@ export default function CirclePrayerSection({
   const [loading, setLoading] = useState(true);
   const [newContent, setNewContent] = useState("");
   const [durationPreset, setDurationPreset] =
-    useState<PrayerDurationPreset>("ongoing");
+    useState<PrayerDurationPreset>("14d");
   const [customEndDate, setCustomEndDate] = useState("");
   const [posting, setPosting] = useState(false);
   const [busyPrayerId, setBusyPrayerId] = useState<string | null>(null);
@@ -246,7 +251,7 @@ export default function CirclePrayerSection({
       preview: trimmed,
     });
     setNewContent("");
-    setDurationPreset("ongoing");
+    setDurationPreset("14d");
     setCustomEndDate("");
     await loadPrayers();
   }
@@ -429,6 +434,12 @@ export default function CirclePrayerSection({
           {error}
         </div>
       )}
+      {/* Gentle Prayer Check-In for user's own concluded timed prayers */}
+      <ConcludedPrayerPrompt
+        prayers={requests}
+        currentUserId={currentUserId}
+        onUpdated={() => void loadPrayers()}
+      />
       {/* Compose Prayer Request */}
       <form
         onSubmit={handleCreatePrayer}
@@ -472,10 +483,10 @@ export default function CirclePrayerSection({
           </span>
           {(
             [
-              { id: "ongoing", label: "Ongoing" },
               { id: "7d", label: "1 week" },
               { id: "14d", label: "2 weeks" },
               { id: "30d", label: "1 month" },
+              { id: "ongoing", label: "Ongoing" },
               { id: "custom", label: "Custom" },
             ] as const
           ).map((opt) => (
@@ -531,6 +542,8 @@ export default function CirclePrayerSection({
       ) : (
         (() => {
           const { active, past } = partitionPrayers(requests);
+          const concluded = past.filter((p) => !p.is_answered);
+          const answeredCount = past.length - concluded.length;
 
           const renderPrayerCard = (req: PrayerRequestRow) => {
             const author = memberMap.get(req.user_id);
@@ -564,16 +577,14 @@ export default function CirclePrayerSection({
                       ? "are praying"
                       : "is praying"
                   }`
-                : "Be the first to pray";
+                : isMine
+                  ? "Shared with your circle"
+                  : "Be the first to pray";
 
             return (
               <div
                 key={req.id}
-                className={`rounded-2xl p-4 border transition-colors ${
-                  req.is_answered || expired
-                    ? "bg-white dark:bg-[#1C1C1A] border-[#E6E1D6] dark:border-[#2C2C28]"
-                    : "bg-[#F3F7F4] dark:bg-[#1A211C] border-[#CFE0D6] dark:border-[#2E3D33]"
-                }`}
+                className="rounded-2xl p-4 border bg-white dark:bg-[#1C1C1A] border-[#E6E1D6] dark:border-[#2C2C28] transition-colors"
               >
                 <div className="flex items-center justify-between gap-2 mb-2">
                   <button
@@ -596,21 +607,11 @@ export default function CirclePrayerSection({
                     <span className="text-xs font-semibold text-[#1F2937] dark:text-[#F3F2EE]">
                       {authorName}
                     </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                        req.is_answered
-                          ? "bg-[#EBF1EE] dark:bg-[#202923] text-[#4A6B5D] dark:text-[#8FB096]"
-                          : expired
-                            ? "bg-[#F4F1EA] dark:bg-[#252522] text-[#6B7280] dark:text-[#A1A19A]"
-                            : "bg-[#4A6B5D] dark:bg-[#63826A] text-white"
-                      }`}
-                    >
-                      {req.is_answered
-                        ? "Answered"
-                        : expired
-                          ? "Concluded"
-                          : "Prayer Request"}
-                    </span>
+                    {expired && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#F4F1EA] dark:bg-[#252522] text-[#6B7280] dark:text-[#A1A19A]">
+                        Concluded
+                      </span>
+                    )}
                     {windowLabel && !expired && (
                       <span className="inline-flex items-center gap-1 text-[10px] text-[#6B7280] dark:text-[#A1A19A]">
                         <Clock className="w-2.5 h-2.5" />
@@ -777,23 +778,25 @@ export default function CirclePrayerSection({
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#DCE8E0] dark:border-[#2C2C28]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[#F0ECE3] dark:border-[#2C2C28]">
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={busyPrayerId === req.id}
-                      onClick={() => handleTogglePraying(req.id)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
-                        isPraying
-                          ? "bg-[#4A6B5D] text-white dark:bg-[#63826A]"
-                          : "bg-white dark:bg-[#141413] border border-[#CFE0D6] dark:border-[#2C2C28] text-[#4A6B5D] dark:text-[#8FB096] hover:bg-[#EBF1EE] dark:hover:bg-[#202923]"
-                      }`}
-                    >
-                      <Heart className="w-3.5 h-3.5" />
-                      <span>
-                        {isPraying ? "Praying for you" : `Pray for ${firstName}`}
-                      </span>
-                    </button>
+                    {!isMine && (
+                      <button
+                        type="button"
+                        disabled={busyPrayerId === req.id}
+                        onClick={() => handleTogglePraying(req.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                          isPraying
+                            ? "bg-[#4A6B5D] text-white dark:bg-[#63826A]"
+                            : "bg-[#EBF1EE] dark:bg-[#1E2822] border border-[#CFE0D6] dark:border-[#2F4035] text-[#3D5A4E] dark:text-[#8FB096] hover:bg-[#DDE6E1] dark:hover:bg-[#24322A]"
+                        }`}
+                      >
+                        <Heart className="w-3.5 h-3.5" />
+                        <span>
+                          {isPraying ? "Praying for you" : `Pray for ${firstName}`}
+                        </span>
+                      </button>
+                    )}
 
                     {isMine && (
                       <>
@@ -870,14 +873,14 @@ export default function CirclePrayerSection({
                 <div className="space-y-3">{active.map(renderPrayerCard)}</div>
               )}
 
-              {past.length > 0 && (
+              {concluded.length > 0 && (
                 <div className="space-y-2.5">
                   <button
                     type="button"
                     onClick={() => setShowPastSection((prev) => !prev)}
                     className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#F4F1EA] dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] text-xs font-semibold text-[#6B7280] dark:text-[#A1A19A] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] transition-colors cursor-pointer"
                   >
-                    <span>Past &amp; Answered ({past.length})</span>
+                    <span>Concluded ({concluded.length})</span>
                     {showPastSection ? (
                       <ChevronUp className="w-4 h-4" />
                     ) : (
@@ -885,9 +888,29 @@ export default function CirclePrayerSection({
                     )}
                   </button>
                   {showPastSection && (
-                    <div className="space-y-3">{past.map(renderPrayerCard)}</div>
+                    <div className="space-y-3">
+                      {concluded.map(renderPrayerCard)}
+                    </div>
                   )}
                 </div>
+              )}
+
+              {answeredCount > 0 && onOpenStones && (
+                <button
+                  type="button"
+                  onClick={onOpenStones}
+                  className="w-full flex items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-[#EBF1EE]/70 dark:bg-[#1E2822] border border-[#CFE0D6] dark:border-[#2F4035] text-xs font-medium text-[#3D5A4E] dark:text-[#7C9A82] hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {answeredCount} answered{" "}
+                      {answeredCount === 1 ? "prayer" : "prayers"} in Stones of
+                      Remembrance
+                    </span>
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
               )}
             </div>
           );

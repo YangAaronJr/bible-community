@@ -1,6 +1,6 @@
 # Getting Started with Selah (2 Minutes)
 
-*Last Updated: 2026-12-28 | Version: v1.4.2*
+*Last Updated: 2026-12-28 | Version: v1.5.0*
 
 ---
 
