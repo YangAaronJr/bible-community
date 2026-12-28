@@ -731,6 +731,9 @@ export type Database = {
           meeting_url: string | null;
           notes: string | null;
           recurrence: "none" | "weekly" | "biweekly";
+          passage_book: string | null;
+          passage_chapter: number | null;
+          linked_doc_id: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -745,6 +748,9 @@ export type Database = {
           meeting_url?: string | null;
           notes?: string | null;
           recurrence?: "none" | "weekly" | "biweekly";
+          passage_book?: string | null;
+          passage_chapter?: number | null;
+          linked_doc_id?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -759,8 +765,77 @@ export type Database = {
           meeting_url?: string | null;
           notes?: string | null;
           recurrence?: "none" | "weekly" | "biweekly";
+          passage_book?: string | null;
+          passage_chapter?: number | null;
+          linked_doc_id?: string | null;
           created_at?: string;
           updated_at?: string;
+        };
+        Relationships: [];
+      };
+      circle_weekly_anchors: {
+        Row: {
+          circle_id: string;
+          book: string;
+          chapter: number;
+          verse_start: number;
+          verse_end: number;
+          note: string | null;
+          pinned_by: string;
+          updated_at: string;
+        };
+        Insert: {
+          circle_id: string;
+          book: string;
+          chapter: number;
+          verse_start: number;
+          verse_end: number;
+          note?: string | null;
+          pinned_by: string;
+          updated_at?: string;
+        };
+        Update: {
+          circle_id?: string;
+          book?: string;
+          chapter?: number;
+          verse_start?: number;
+          verse_end?: number;
+          note?: string | null;
+          pinned_by?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      circle_remembrance_stones: {
+        Row: {
+          id: string;
+          circle_id: string;
+          created_by: string;
+          kind: "praise" | "milestone";
+          title: string;
+          body: string;
+          milestone_key: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          circle_id: string;
+          created_by: string;
+          kind: "praise" | "milestone";
+          title: string;
+          body: string;
+          milestone_key?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          circle_id?: string;
+          created_by?: string;
+          kind?: "praise" | "milestone";
+          title?: string;
+          body?: string;
+          milestone_key?: string | null;
+          created_at?: string;
         };
         Relationships: [];
       };
