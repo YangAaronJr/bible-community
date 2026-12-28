@@ -11,6 +11,19 @@ and all releases adhere to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.5.0] — 2026-12-28
+
+### Added
+- **Pinned "Verse of the Week" (`#212`, PR `#227`, Migration `026`):** Added `circle_weekly_anchors` and `PinnedVerseCard` on Circle Home so any Circle member can pin, edit, or unpin a shared Scripture verse/range with an optional context note, switch Bible translations inline right on the card (or in the Pin/Edit modal), and jump straight into `/reader` via **Read in Context →**.
+- **Stones of Remembrance (`#213`, PR `#227`, Migration `026`):** Added a dedicated **Stones** tab (`Home · Chat · Prayer · Docs · Stones · Settings`) with a **Whisper Tiles** colored-block mosaic combining Answered Prayers (with full chronological prayer-update chains inside the floating memory bubble), standalone Praise/Testimony stones (`circle_remembrance_stones`), and auto-recorded Finished Book milestones from the Circle's calendar-synced reading plan.
+- **Enhanced Next Gathering (`#215`, PR `#227`, Migration `026`):** Added optional linked **Scripture Passage** (1-tap open in `/reader`) and **Study Doc** (1-tap open Circle Docs) on gatherings, plus a gentle **Post-Gathering Prompt** after a meetup ends to capture a Prayer Request, add a Stone of Remembrance, or schedule the next gathering.
+- **Concluded Prayer Check-In (`#213`, PR `#227`):** Added a calm, author-only **Prayer Check-In** card + praise-note popup on Circle Home and the Prayer tab when a timed prayer concludes—offering 1-tap **Share Praise & Add Stone**, **Keep Open (+7d)**, or **Dismiss**.
+
+### Changed
+- **Prayer Board Revamp (`#213`, PR `#227`):** Defaulted new prayer requests to **2 weeks** (`14d`), replaced the redundant **Past & Answered** drawer with a collapsed **Concluded** drawer (unanswered timed-out prayers only) + a 1-tap **Stones of Remembrance** link for answered prayers, and streamlined prayer cards by removing the repetitive `"Prayer Request"` badge and self-pray button.
+
+---
+
 ## [1.4.2] — 2026-12-28
 
 ### Fixed
@@ -102,7 +115,8 @@ and all releases adhere to [Semantic Versioning](https://semver.org/).
 ### Added
 - Initial release of **Bible Community (Selah)**: distraction-free Scripture Reader (BSB, WEB, KJV, ASV), preset & custom reading plans with Sabbath rest days, private Journey & milestones, invite-only Circles (max 12) with Realtime group chat, threaded replies, Prayer Board, collaborative TipTap Docs, handwritten notebook photo OCR (`tesseract.js`), 1-on-1 Friend DMs, Gentle Rings with Web Push notifications, Onboarding wizard, and Light/Dark warm paper themes.
 
-[Unreleased]: https://github.com/YangAaronJr/bible-community/compare/v1.4.2...staging
+[Unreleased]: https://github.com/YangAaronJr/bible-community/compare/v1.5.0...staging
+[1.5.0]: https://github.com/YangAaronJr/bible-community/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/YangAaronJr/bible-community/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/YangAaronJr/bible-community/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/YangAaronJr/bible-community/compare/v1.3.1...v1.4.0
