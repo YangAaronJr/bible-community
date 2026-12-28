@@ -69,7 +69,9 @@ Your personal, strictly private walk through Scripture:
 
 ### 5. Invite-Only Small-Group Circles (Max 12)
 A quiet digital living room for your Bible study, house group, or close friends:
-- **Circle Home & Next Gathering:** See your group's shared reading plan and upcoming meetup at a glance—RSVP (*Going / Maybe / Can't make it*) and export directly to your phone calendar (`.ics`).
+- **Circle Home & Verse of the Week:** See your group's shared calendar-synced reading plan alongside a pinned **Verse of the Week** (fetched in your preferred translation with 1-tap *Read in Context*).
+- **Next Gathering:** Schedule upcoming meetups with RSVP (*Going / Maybe / Can't make it*), RFC 5545 `.ics` calendar export, optional linked **Scripture passage** and **Circle Doc** study guide, and a gentle post-gathering prompt to capture prayers or praise notes.
+- **Stones of Remembrance:** A dedicated **Stones** mosaic (*1 Samuel 7:12*) gathering answered prayers, standalone praise/testimony notes, and books your circle finishes together into an interlocking colored-stone keepsake with floating memory bubbles.
 - **Real-Time Group Chat & Threads:** Chat together with real-time updates, threaded replies for deeper discussions, and optional cross-posting of verse reflections.
 - **Shared Prayer Board:** Share prayer requests, let friends quietly tap **"Praying"** so they know they're being lifted up, and post **Prayer Updates** as God answers over time.
 - **Collaborative Circle Docs:** Take shared Bible study notes together in a clean rich-text editor with conflict protection.
@@ -100,6 +102,5 @@ A quiet digital living room for your Bible study, house group, or close friends:
 ## What's Coming Next
 
 As Selah grows into upcoming releases, we're exploring:
-- **Circle Weekly Anchor:** A pinned *Verse of the Week* and optional low-pressure weekly check-in prompt on Circle Home.
 - **Bible Keyword Search:** Fast search across translations to jump straight to any passage.
 - **Dedicated Mobile App:** Native iOS & Android packaging with native push notifications and expanded offline Scripture support.

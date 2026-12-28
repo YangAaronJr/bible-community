@@ -12,8 +12,22 @@ export interface CircleGathering {
   meeting_url: string | null;
   notes: string | null;
   recurrence: GatheringRecurrence;
+  passage_book?: string | null;
+  passage_chapter?: number | null;
+  linked_doc_id?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export function formatGatheringPassageLabel(
+  book: string | null | undefined,
+  chapter: number | null | undefined
+): string | null {
+  if (!book || !book.trim()) return null;
+  if (typeof chapter === "number" && chapter >= 1) {
+    return `${book.trim()} ${chapter}`;
+  }
+  return book.trim();
 }
 
 export interface CircleGatheringRsvp {
