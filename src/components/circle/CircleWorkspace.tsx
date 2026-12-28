@@ -17,11 +17,12 @@ import CircleDocsView from "@/components/circle/CircleDocsView";
 import CircleFeed from "@/components/circle/CircleFeed";
 import CircleHomeView from "@/components/circle/CircleHomeView";
 import CirclePrayerSection from "@/components/circle/CirclePrayerSection";
+import CircleRemembranceView from "@/components/circle/CircleRemembranceView";
 import CircleSettingsView from "@/components/circle/CircleSettingsView";
 
 const RING_HALO_MS = 15 * 60 * 1000;
 
-type CircleSubView = "home" | "chat" | "prayer" | "docs" | "settings";
+type CircleSubView = "home" | "chat" | "prayer" | "docs" | "stones" | "settings";
 
 function renderAvatar(
   name: string,
@@ -456,6 +457,7 @@ export default function CircleWorkspace({
     { id: "chat", label: "Chat" },
     { id: "prayer", label: "Prayer" },
     { id: "docs", label: "Docs" },
+    { id: "stones", label: "Stones" },
     { id: "settings", label: "Settings" },
   ];
 
@@ -546,6 +548,7 @@ export default function CircleWorkspace({
           members={members}
           currentUserId={userId}
           onSelectMember={(m) => router.push(`/members/${m.user_id}`)}
+          onOpenStones={() => openSubView("stones")}
         />
       ) : subView === "docs" && userId ? (
         <CircleDocsView
@@ -553,6 +556,12 @@ export default function CircleWorkspace({
           members={members}
           currentUserId={userId}
           onBack={() => openSubView("home")}
+        />
+      ) : subView === "stones" && userId ? (
+        <CircleRemembranceView
+          circle={activeCircle}
+          members={members}
+          currentUserId={userId}
         />
       ) : subView === "settings" ? (
         <CircleSettingsView
@@ -572,6 +581,7 @@ export default function CircleWorkspace({
           onOpenChat={() => openSubView("chat")}
           onOpenPrayer={() => openSubView("prayer")}
           onOpenDocs={() => openSubView("docs")}
+          onOpenStones={() => openSubView("stones")}
           onOpenSettings={() => openSubView("settings")}
         />
       ) : null}
