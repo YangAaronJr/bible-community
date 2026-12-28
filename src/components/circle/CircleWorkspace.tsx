@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   ChevronLeft,
   Loader2,
-  Settings,
 } from "lucide-react";
 import Avatar from "@/components/ui/Avatar";
 import QuietPageHeader, {
@@ -138,7 +137,7 @@ export default function CircleWorkspace({
     const { data: circleRow } = await supabase
       .from("circles")
       .select(
-        "id, name, invite_code, created_by, max_members, avatar_url, shared_plan_id"
+        "id, name, invite_code, created_by, max_members, avatar_url, shared_plan_id, shared_plan_start_date"
       )
       .eq("id", targetId)
       .maybeSingle();
@@ -452,11 +451,12 @@ export default function CircleWorkspace({
   }
 
   const isChatView = subView === "chat";
-  const topTabs: { id: Exclude<CircleSubView, "settings">; label: string }[] = [
+  const topTabs: { id: CircleSubView; label: string }[] = [
     { id: "home", label: "Home" },
     { id: "chat", label: "Chat" },
     { id: "prayer", label: "Prayer" },
     { id: "docs", label: "Docs" },
+    { id: "settings", label: "Settings" },
   ];
 
   return (
@@ -494,29 +494,14 @@ export default function CircleWorkspace({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() =>
-                  openSubView(subView === "settings" ? "home" : "settings")
-                }
-                aria-label="Circle Settings"
-                title="Circle Settings"
-                className={`w-8 h-8 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
-                  subView === "settings"
-                    ? "bg-[#EBF1EE] border-[#CFE0D6] text-[#4A6B5D]"
-                    : "bg-[#F4F1EA] hover:bg-[#EAE5DA] border-[#E6E1D6] text-[#4A6B5D]"
-                }`}
-              >
-                <Settings className="w-4 h-4" />
-              </button>
               <ThemeSettingsCluster />
             </div>
           </header>
 
-          {/* Underline Top Tab Bar (Home · Chat · Prayer · Docs) */}
+          {/* Underline Top Tab Bar (Home · Chat · Prayer · Docs · Settings) */}
           <nav
             aria-label="Circle sections"
-            className="flex items-center gap-5 border-b border-[#E6E1D6]"
+            className="flex items-center gap-4 sm:gap-5 border-b border-[#E6E1D6] overflow-x-auto no-scrollbar"
           >
             {topTabs.map((tab) => {
               const active = subView === tab.id;

@@ -56,10 +56,11 @@ Built to feel like reading a well-typeset book:
 
 ### 3. Grace-Centered Reading Plans
 Read at a sustainable pace—solo or with your Circle:
-- **Preset & Custom Plans:** Start a preset plan (*New Testament in 90 Days*, *Gospels + Psalms*) or build a custom schedule picking any books and pace.
+- **Self-Paced Personal Plans:** Pick a preset plan (*New Testament in 90 Days*, *Gospels + Psalms*) or build a custom schedule picking any books and pace. Missing a day simply pauses where you left off—no backlog or guilt.
+- **Calendar-Synced Circle Plans:** Shared Circle plans advance together by calendar date (from a customizable start date, skipping Sabbath rest days) so everyone in your group reads the same passage on the same day—missed days are gently skipped without overdue counts.
 - **Sabbath Rest Days:** Designate rest days each week so your plan breathes with your real life.
 - **Clean Plan Switching:** Switch plans without losing your history—choose whether to carry over chapters you've already read or start fresh at 0%.
-- **Completed Plan Archives:** Look back on plans you've finished together over time.
+- **Completed Plan Archives:** Look back on plans you've finished over time.
 
 ### 4. Private Journey
 Your personal, strictly private walk through Scripture:

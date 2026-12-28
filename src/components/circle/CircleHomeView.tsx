@@ -23,23 +23,33 @@ import {
 } from "@/lib/circle/circle-updates";
 import {
   chapterKey,
-  getNextUnreadChapters,
-  isRestDay,
+  formatShortCalendarDate,
+  getScheduledCircleReading,
+  groupChapterPassages,
   parseSharedPlan,
   resolveUnifiedPlanSequence,
+  type ScheduledCircleReadingStatus,
 } from "@/lib/plans/reading-plans";
-import { computePlanProgress, makePlanKey } from "@/lib/plans/plan-lifecycle";
+import { makePlanKey } from "@/lib/plans/plan-lifecycle";
 import { createClient } from "@/lib/supabase/client";
 import type { CircleInfo, CircleMemberProfile } from "@/lib/types/circle";
 import { formatRelativeAgo } from "@/lib/ui/relative-time";
 
+interface ReadingPassageItem {
+  label: string;
+  book: string;
+  chapter: number;
+  isRead: boolean;
+}
+
 interface ReadingSummary {
   planTitle: string;
-  isSabbath: boolean;
-  isComplete: boolean;
-  nextBook: string | null;
-  nextChapter: number | null;
-  nextLabel: string | null;
+  status: ScheduledCircleReadingStatus;
+  startDateLabel: string;
+  dayNumber: number;
+  totalReadingDays: number;
+  todayAllRead: boolean;
+  passages: ReadingPassageItem[];
 }
 
 interface CircleHomeViewProps {
@@ -82,21 +92,12 @@ export default function CircleHomeView({
     const sinceIso = new Date(Date.now() - CIRCLE_UPDATES_WINDOW_MS).toISOString();
 
     const [
-      { data: circlePlanRow },
       { data: progressRows },
       { data: prayerRows },
       { data: verseNoteRows },
       { data: chatMsgRows },
       { data: docRows },
     ] = await Promise.all([
-      supabase
-        .from("reading_plans")
-        .select("title, preset_id, books, chapters_per_day, rest_days")
-        .eq("circle_id", circle.id)
-        .eq("is_active", true)
-        .order("updated_at", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
       supabase
         .from("plan_chapter_progress")
         .select("book, chapter")
@@ -135,47 +136,12 @@ export default function CircleHomeView({
         .limit(10),
     ]);
 
-    // 1. Resolve shared reading plan summary
+    // 1. Resolve calendar-synced shared reading plan summary
     const completedKeys = new Set(
       (progressRows || []).map((r) => chapterKey(r.book, r.chapter))
     );
 
-    if (circlePlanRow) {
-      const presetId =
-        circlePlanRow.preset_id === "nt-90" ||
-        circlePlanRow.preset_id === "gospels-psalms"
-          ? circlePlanRow.preset_id
-          : null;
-      const sequence = resolveUnifiedPlanSequence({
-        presetId,
-        books: circlePlanRow.books || [],
-      });
-      const rest = isRestDay(circlePlanRow.rest_days || []);
-      const planProg = computePlanProgress(sequence, completedKeys);
-      const nextList = planProg.isComplete
-        ? []
-        : getNextUnreadChapters(
-            sequence,
-            completedKeys,
-            circlePlanRow.chapters_per_day || 1
-          );
-      const first = nextList[0] ?? null;
-      const last = nextList[nextList.length - 1] ?? null;
-      const nextLabel =
-        first && last && first.book === last.book && first.chapter !== last.chapter
-          ? `${first.book} ${first.chapter}–${last.chapter}`
-          : first
-            ? `${first.book} ${first.chapter}`
-            : null;
-      setReadingSummary({
-        planTitle: circlePlanRow.title,
-        isSabbath: rest,
-        isComplete: planProg.isComplete,
-        nextBook: first?.book ?? null,
-        nextChapter: first?.chapter ?? null,
-        nextLabel,
-      });
-    } else if (circle.shared_plan_id) {
+    if (circle.shared_plan_id) {
       const parsed = parseSharedPlan(circle.shared_plan_id);
       if (parsed) {
         const sequence =
@@ -185,35 +151,39 @@ export default function CircleHomeView({
                 presetId: null,
                 books: parsed.custom.books,
               });
-        const rest =
-          parsed.kind === "custom" ? isRestDay(parsed.custom.restDays) : false;
+        const restDays = parsed.kind === "custom" ? parsed.custom.restDays : [];
         const perDay =
           parsed.kind === "preset"
             ? parsed.preset.dailyTargetCount
             : parsed.custom.chaptersPerDay;
-        const planProg = computePlanProgress(sequence, completedKeys);
-        const nextList = planProg.isComplete
-          ? []
-          : getNextUnreadChapters(sequence, completedKeys, perDay);
-        const first = nextList[0] ?? null;
-        const last = nextList[nextList.length - 1] ?? null;
-        const nextLabel =
-          first &&
-          last &&
-          first.book === last.book &&
-          first.chapter !== last.chapter
-            ? `${first.book} ${first.chapter}–${last.chapter}`
-            : first
-              ? `${first.book} ${first.chapter}`
-              : null;
+        const schedule = getScheduledCircleReading({
+          sequence,
+          chaptersPerDay: perDay,
+          restDays,
+          startDate: circle.shared_plan_start_date,
+        });
+        const passages: ReadingPassageItem[] = groupChapterPassages(
+          schedule.chapters
+        ).map((group) => ({
+          label: group.label,
+          book: group.book,
+          chapter: group.startChapter,
+          isRead: group.chapters.every((ch) =>
+            completedKeys.has(chapterKey(ch.book, ch.chapter))
+          ),
+        }));
+        const todayAllRead =
+          passages.length > 0 && passages.every((p) => p.isRead);
+
         setReadingSummary({
           planTitle:
             parsed.kind === "preset" ? parsed.preset.title : parsed.custom.title,
-          isSabbath: rest,
-          isComplete: planProg.isComplete,
-          nextBook: first?.book ?? null,
-          nextChapter: first?.chapter ?? null,
-          nextLabel,
+          status: schedule.status,
+          startDateLabel: formatShortCalendarDate(schedule.startDateKey),
+          dayNumber: schedule.dayNumber,
+          totalReadingDays: schedule.totalReadingDays,
+          todayAllRead,
+          passages,
         });
       } else {
         setReadingSummary(null);
@@ -264,6 +234,7 @@ export default function CircleHomeView({
   }, [
     circle.id,
     circle.shared_plan_id,
+    circle.shared_plan_start_date,
     currentUserId,
     hasUnreadGroupChat,
     members,
@@ -397,49 +368,140 @@ export default function CircleHomeView({
         {loading ? (
           <div className="h-9 rounded-xl bg-[#F4F1EA] animate-pulse" />
         ) : readingSummary ? (
-          <div className="flex items-center justify-between gap-3 pt-0.5">
-            <div className="min-w-0">
-              {readingSummary.isComplete ? (
-                <>
-                  <p className="font-editorial text-xl font-medium text-[#1F2937] leading-snug">
-                    Plan Completed
-                  </p>
-                  <p className="text-xs text-[#6B7280] mt-0.5">
-                    You&apos;ve finished this circle&apos;s reading plan
-                  </p>
-                </>
-              ) : readingSummary.isSabbath ? (
-                <>
-                  <p className="font-editorial text-xl font-medium text-[#1F2937] leading-snug">
-                    Sabbath Rest Day
-                  </p>
-                  <p className="text-xs text-[#6B7280] mt-0.5">
-                    Rest and linger in what you&apos;ve read
-                  </p>
-                </>
-              ) : (
-                <p className="font-editorial text-xl font-medium text-[#1F2937] leading-snug truncate">
-                  {readingSummary.nextLabel || readingSummary.planTitle}
+          readingSummary.status === "reading" &&
+          readingSummary.passages.length > 1 ? (
+            <div className="space-y-2.5 pt-0.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-[#6B7280] flex items-center gap-1.5">
+                  <span>
+                    Day {readingSummary.dayNumber} of{" "}
+                    {readingSummary.totalReadingDays}
+                  </span>
+                  {readingSummary.todayAllRead && (
+                    <span className="inline-flex items-center gap-0.5 text-[#4A6B5D] font-medium">
+                      · <Check className="w-3 h-3" /> Read today
+                    </span>
+                  )}
                 </p>
-              )}
+              </div>
+              <div className="space-y-2">
+                {readingSummary.passages.map((passage) => (
+                  <Link
+                    key={`${passage.book}-${passage.chapter}`}
+                    href={`/reader?book=${encodeURIComponent(passage.book)}&chapter=${passage.chapter}`}
+                    className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-[#FAF9F6] dark:bg-[#141413] border border-[#E6E1D6] dark:border-[#2C2C28] hover:border-[#CFE0D6] dark:hover:border-[#36493C] transition-colors group"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
+                          passage.isRead
+                            ? "bg-[#4A6B5D] text-white"
+                            : "border border-[#CFE0D6] dark:border-[#36493C] bg-white dark:bg-[#1C1C1A]"
+                        }`}
+                      >
+                        {passage.isRead && <Check className="w-3 h-3" />}
+                      </span>
+                      <span className="font-editorial text-lg font-medium text-[#1F2937] dark:text-[#F3F2EE] leading-snug truncate">
+                        {passage.label}
+                      </span>
+                    </div>
+                    <span
+                      className={`inline-flex items-center gap-1 text-xs font-medium shrink-0 ${
+                        passage.isRead
+                          ? "text-[#4A6B5D] dark:text-[#7C9A82]"
+                          : "text-[#4A6B5D] dark:text-[#7C9A82] group-hover:translate-x-0.5 transition-transform"
+                      }`}
+                    >
+                      <span>{passage.isRead ? "Re-read" : "Read"}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </span>
+                  </Link>
+                ))}
+              </div>
             </div>
-            {readingSummary.isComplete ? (
-              <Link
-                href="/plans"
-                className="text-xs font-semibold text-[#4A6B5D] hover:opacity-80 shrink-0"
-              >
-                View plans →
-              </Link>
-            ) : readingSummary.nextBook && readingSummary.nextChapter ? (
-              <Link
-                href={`/reader?book=${encodeURIComponent(readingSummary.nextBook)}&chapter=${readingSummary.nextChapter}`}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] text-white text-xs font-medium shrink-0 transition-colors"
-              >
-                <span>Read</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            ) : null}
-          </div>
+          ) : (
+            <div className="flex items-center justify-between gap-3 pt-0.5">
+              <div className="min-w-0">
+                {readingSummary.status === "completed" ? (
+                  <>
+                    <p className="font-editorial text-xl font-medium text-[#1F2937] leading-snug">
+                      Plan Finished
+                    </p>
+                    <p className="text-xs text-[#6B7280] mt-0.5">
+                      Your circle has finished this reading plan
+                    </p>
+                  </>
+                ) : readingSummary.status === "upcoming" ? (
+                  <>
+                    <p className="font-editorial text-xl font-medium text-[#1F2937] leading-snug">
+                      Starts {readingSummary.startDateLabel}
+                    </p>
+                    <p className="text-xs text-[#6B7280] mt-0.5">
+                      Your circle&apos;s shared reading begins soon
+                    </p>
+                  </>
+                ) : readingSummary.status === "rest" ? (
+                  <>
+                    <p className="font-editorial text-xl font-medium text-[#1F2937] leading-snug">
+                      Sabbath Rest Day
+                    </p>
+                    <p className="text-xs text-[#6B7280] mt-0.5">
+                      Rest and linger in what you&apos;ve read
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-editorial text-xl font-medium text-[#1F2937] leading-snug truncate">
+                      {readingSummary.passages[0]?.label ||
+                        readingSummary.planTitle}
+                    </p>
+                    <p className="text-xs text-[#6B7280] mt-0.5 flex items-center gap-1.5">
+                      <span>
+                        Day {readingSummary.dayNumber} of{" "}
+                        {readingSummary.totalReadingDays}
+                      </span>
+                      {readingSummary.todayAllRead && (
+                        <span className="inline-flex items-center gap-0.5 text-[#4A6B5D] font-medium">
+                          · <Check className="w-3 h-3" /> Read today
+                        </span>
+                      )}
+                    </p>
+                  </>
+                )}
+              </div>
+              {readingSummary.status === "completed" ? (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="text-xs font-semibold text-[#4A6B5D] hover:opacity-80 shrink-0 cursor-pointer"
+                >
+                  Choose next plan →
+                </button>
+              ) : readingSummary.status === "upcoming" ? (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="text-xs font-semibold text-[#4A6B5D] hover:opacity-80 shrink-0 cursor-pointer"
+                >
+                  Settings →
+                </button>
+              ) : readingSummary.passages[0] ? (
+                <Link
+                  href={`/reader?book=${encodeURIComponent(readingSummary.passages[0].book)}&chapter=${readingSummary.passages[0].chapter}`}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium shrink-0 transition-colors ${
+                    readingSummary.todayAllRead
+                      ? "bg-[#EBF1EE] border border-[#CFE0D6] text-[#3D5A4E] hover:bg-[#DDE6E1]"
+                      : "bg-[#4A6B5D] hover:bg-[#3D5A4E] text-white"
+                  }`}
+                >
+                  <span>
+                    {readingSummary.todayAllRead ? "Re-read" : "Read"}
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              ) : null}
+            </div>
+          )
         ) : (
           <div className="flex items-center justify-between gap-3 pt-0.5">
             <p className="text-xs text-[#6B7280]">

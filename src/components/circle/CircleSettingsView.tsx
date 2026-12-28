@@ -26,8 +26,11 @@ import SwitchPlanModal from "@/components/plans/SwitchPlanModal";
 import {
   chapterKey,
   encodeSharedCustomPlan,
+  formatLocalDateKey,
+  formatShortCalendarDate,
   getSharedPlanTitle,
   isPresetPlanId,
+  parseLocalDateKey,
   parseSharedPlan,
   resolveTrackSequence,
   WEEKDAYS,
@@ -57,6 +60,7 @@ interface CircleSettingsData {
   created_by: string;
   avatar_url: string | null;
   shared_plan_id: string | null;
+  shared_plan_start_date: string | null;
 }
 
 interface CircleMemberRow {
@@ -84,6 +88,9 @@ export default function CircleSettingsView({
   const [nameInput, setNameInput] = useState("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [sharedPlanId, setSharedPlanId] = useState<string>("");
+  const [sharedPlanStartDate, setSharedPlanStartDate] = useState<string>("");
+  const [startDateDraft, setStartDateDraft] = useState<string>("");
+  const [savingStartDate, setSavingStartDate] = useState(false);
   const [myPlanSynced, setMyPlanSynced] = useState(false);
 
   const [loading, setLoading] = useState(true);
@@ -95,6 +102,7 @@ export default function CircleSettingsView({
   const [pendingPlanChange, setPendingPlanChange] = useState<{
     nextPlanId: string;
     nextPlanTitle: string;
+    startDate: string;
   } | null>(null);
   const [syncingMyPlan, setSyncingMyPlan] = useState(false);
   const [pendingSyncSwitch, setPendingSyncSwitch] = useState<{
@@ -173,7 +181,9 @@ export default function CircleSettingsView({
         .maybeSingle(),
       supabase
         .from("circles")
-        .select("id, name, invite_code, created_by, avatar_url, shared_plan_id")
+        .select(
+          "id, name, invite_code, created_by, avatar_url, shared_plan_id, shared_plan_start_date"
+        )
         .eq("id", circleId)
         .maybeSingle(),
       supabase
@@ -206,7 +216,11 @@ export default function CircleSettingsView({
     setNameInput(circleRow.name);
     setAvatarUrl(circleRow.avatar_url);
     const planVal = circleRow.shared_plan_id || "";
+    const startDateVal =
+      circleRow.shared_plan_start_date || (planVal ? formatLocalDateKey() : "");
     setSharedPlanId(planVal);
+    setSharedPlanStartDate(startDateVal);
+    setStartDateDraft(startDateVal);
 
     const memberIds = (memberRows || []).map((m) => m.user_id);
     if (memberIds.length > 0) {
@@ -398,32 +412,54 @@ export default function CircleSettingsView({
     }
   }
 
-  async function handleSharedPlanChange(nextPlanId: string) {
+  async function handleSharedPlanChange(
+    nextPlanId: string,
+    nextStartDate?: string
+  ) {
     if (!circle) return;
     const previousPlanId = circle.shared_plan_id || null;
+    const previousStartDate = circle.shared_plan_start_date || null;
     const previousPlanTitle = previousPlanId
       ? getSharedPlanTitle(previousPlanId) || previousPlanId
       : null;
+    const resolvedStartDate = nextPlanId
+      ? parseLocalDateKey(nextStartDate)
+        ? nextStartDate!.trim()
+        : formatLocalDateKey()
+      : null;
 
     setSharedPlanId(nextPlanId);
+    setSharedPlanStartDate(resolvedStartDate || "");
+    setStartDateDraft(resolvedStartDate || "");
     setSavingPlan(true);
     setFeedback(null);
 
     const supabase = createClient();
     const { error } = await supabase
       .from("circles")
-      .update({ shared_plan_id: nextPlanId || null })
+      .update({
+        shared_plan_id: nextPlanId || null,
+        shared_plan_start_date: resolvedStartDate,
+      })
       .eq("id", circle.id);
 
     setSavingPlan(false);
     if (error) {
       setSharedPlanId(previousPlanId || "");
+      setSharedPlanStartDate(previousStartDate || "");
+      setStartDateDraft(previousStartDate || "");
       setFeedback({ type: "error", text: error.message });
       return;
     }
 
     setCircle((prev) =>
-      prev ? { ...prev, shared_plan_id: nextPlanId || null } : prev
+      prev
+        ? {
+            ...prev,
+            shared_plan_id: nextPlanId || null,
+            shared_plan_start_date: resolvedStartDate,
+          }
+        : prev
     );
 
     if (userId) {
@@ -454,6 +490,40 @@ export default function CircleSettingsView({
     onCircleUpdated?.();
   }
 
+  async function handleSaveStartDate() {
+    if (!circle || !sharedPlanId || savingStartDate) return;
+    if (!parseLocalDateKey(startDateDraft)) {
+      setFeedback({ type: "error", text: "Please choose a valid start date." });
+      return;
+    }
+    const nextDate = startDateDraft.trim();
+    if (nextDate === sharedPlanStartDate) return;
+
+    setSavingStartDate(true);
+    setFeedback(null);
+    const supabase = createClient();
+    const { error } = await supabase
+      .from("circles")
+      .update({ shared_plan_start_date: nextDate })
+      .eq("id", circle.id);
+    setSavingStartDate(false);
+
+    if (error) {
+      setFeedback({ type: "error", text: error.message });
+      return;
+    }
+
+    setSharedPlanStartDate(nextDate);
+    setCircle((prev) =>
+      prev ? { ...prev, shared_plan_start_date: nextDate } : prev
+    );
+    setFeedback({
+      type: "success",
+      text: `Circle plan start date updated to ${formatShortCalendarDate(nextDate)}.`,
+    });
+    onCircleUpdated?.();
+  }
+
   function handleNewCirclePlanComplete(result: NewPlanResult) {
     const nextPlanId =
       result.kind === "preset" && result.presetId
@@ -469,6 +539,7 @@ export default function CircleSettingsView({
     setPendingPlanChange({
       nextPlanId,
       nextPlanTitle: getSharedPlanTitle(nextPlanId) || result.title || nextPlanId,
+      startDate: formatLocalDateKey(),
     });
   }
 
@@ -1025,7 +1096,11 @@ export default function CircleSettingsView({
               type="button"
               disabled={savingPlan}
               onClick={() =>
-                setPendingPlanChange({ nextPlanId: "", nextPlanTitle: "" })
+                setPendingPlanChange({
+                  nextPlanId: "",
+                  nextPlanTitle: "",
+                  startDate: "",
+                })
               }
               className="text-xs font-medium text-[#6B7280] dark:text-[#A1A19A] hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
             >
@@ -1065,6 +1140,52 @@ export default function CircleSettingsView({
             {sharedPlanId ? "Change" : "+ Set Plan"}
           </button>
         </div>
+
+        {sharedPlanId && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-[#E6E1D6] dark:border-[#2C2C28] bg-[#FAF9F6] dark:bg-[#141413]">
+            <div className="min-w-0">
+              <label
+                htmlFor="circle-plan-start-date"
+                className="block text-[11px] font-semibold uppercase tracking-wider text-[#6B7280] dark:text-[#A1A19A]"
+              >
+                Shared Start Date
+              </label>
+              <p className="text-[11px] text-[#6B7280] dark:text-[#A1A19A]">
+                Everyone reads the same chapter each day from this date
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <input
+                id="circle-plan-start-date"
+                type="date"
+                value={startDateDraft}
+                onChange={(e) => setStartDateDraft(e.target.value)}
+                disabled={savingStartDate || savingPlan}
+                className="px-2.5 py-1.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] text-xs text-[#1F2937] dark:text-[#F3F2EE] focus:outline-none focus:border-[#4A6B5D] dark:focus:border-[#7C9A82]"
+              />
+              {startDateDraft && startDateDraft !== sharedPlanStartDate && (
+                <>
+                  <button
+                    type="button"
+                    disabled={savingStartDate || savingPlan}
+                    onClick={() => setStartDateDraft(sharedPlanStartDate)}
+                    className="px-2.5 py-1.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] text-xs font-medium text-[#6B7280] dark:text-[#A1A19A] hover:bg-[#F4F1EA] dark:hover:bg-[#252522] hover:text-[#1F2937] dark:hover:text-[#F3F2EE] transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    Discard
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingStartDate || savingPlan}
+                    onClick={() => void handleSaveStartDate()}
+                    className="px-3 py-1.5 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {savingStartDate ? "Saving..." : "Save"}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
 
         {sharedPlanId && (
           <button
@@ -1113,6 +1234,28 @@ export default function CircleSettingsView({
                   : `Set ${circle.name}'s shared plan to "${pendingPlanChange.nextPlanTitle}"? All ${members.length} ${members.length === 1 ? "member" : "members"} will be notified.`
                 : `Remove "${getSharedPlanTitle(sharedPlanId) || sharedPlanId}" as ${circle.name}'s shared plan? All ${members.length} ${members.length === 1 ? "member" : "members"} will be notified.`}
             </p>
+            {pendingPlanChange.nextPlanId && (
+              <div className="flex items-center justify-between gap-3 pt-0.5">
+                <label
+                  htmlFor="pending-circle-start-date"
+                  className="text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE]"
+                >
+                  Start date
+                </label>
+                <input
+                  id="pending-circle-start-date"
+                  type="date"
+                  value={pendingPlanChange.startDate}
+                  onChange={(e) =>
+                    setPendingPlanChange((prev) =>
+                      prev ? { ...prev, startDate: e.target.value } : prev
+                    )
+                  }
+                  disabled={savingPlan}
+                  className="px-2.5 py-1.5 rounded-lg border border-[#E6E1D6] dark:border-[#2C2C28] bg-white dark:bg-[#1C1C1A] text-xs text-[#1F2937] dark:text-[#F3F2EE] focus:outline-none focus:border-[#4A6B5D] dark:focus:border-[#7C9A82]"
+                />
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -1126,7 +1269,10 @@ export default function CircleSettingsView({
                 type="button"
                 disabled={savingPlan}
                 onClick={() =>
-                  void handleSharedPlanChange(pendingPlanChange.nextPlanId)
+                  void handleSharedPlanChange(
+                    pendingPlanChange.nextPlanId,
+                    pendingPlanChange.startDate
+                  )
                 }
                 className="py-2 px-3 rounded-lg bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
               >
