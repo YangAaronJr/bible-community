@@ -367,6 +367,7 @@ export interface UnifiedPlan {
   source: "personal" | "circle";
   circleId?: string;
   circleName?: string;
+  startDate?: string | null;
 }
 
 export function resolveUnifiedPlanSequence(
@@ -415,11 +416,212 @@ export function getNextUnreadChapters(
   return sequence.length > 0 ? [sequence[0]] : [];
 }
 
+export interface ChapterPassageGroup {
+  book: string;
+  startChapter: number;
+  endChapter: number;
+  label: string;
+  chapters: ChapterRef[];
+}
+
+/**
+ * Groups contiguous chapters within the same book into clean display passages
+ * (e.g. Matthew 1, 2, 3 -> "Matthew 1–3"; Matthew 3 + Psalms 3 -> two separate
+ * passages "Matthew 3" and "Psalms 3" instead of a confusing cross-book dash).
+ */
+export function groupChapterPassages(
+  chapters: ReadonlyArray<ChapterRef>
+): ChapterPassageGroup[] {
+  const groups: ChapterPassageGroup[] = [];
+
+  for (const ch of chapters) {
+    const prev = groups[groups.length - 1];
+    if (prev && prev.book === ch.book && ch.chapter === prev.endChapter + 1) {
+      prev.endChapter = ch.chapter;
+      prev.chapters.push(ch);
+      prev.label = `${prev.book} ${prev.startChapter}–${prev.endChapter}`;
+    } else {
+      groups.push({
+        book: ch.book,
+        startChapter: ch.chapter,
+        endChapter: ch.chapter,
+        label: `${ch.book} ${ch.chapter}`,
+        chapters: [ch],
+      });
+    }
+  }
+
+  return groups;
+}
+
 export function isRestDay(
   restDays: number[],
   date: Date = new Date()
 ): boolean {
   return restDays.includes(date.getDay());
+}
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/** Formats a Date into a local calendar key ("YYYY-MM-DD"). */
+export function formatLocalDateKey(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** Parses and validates a "YYYY-MM-DD" calendar key. */
+export function parseLocalDateKey(
+  dateKey: string | null | undefined
+): { year: number; month: number; day: number } | null {
+  if (!dateKey) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const probe = new Date(Date.UTC(year, month - 1, day));
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return { year, month, day };
+}
+
+/** Formats a "YYYY-MM-DD" calendar key for calm display (e.g. "Mon, Jan 4"). */
+export function formatShortCalendarDate(
+  dateKey: string | null | undefined,
+  referenceDate: Date = new Date()
+): string {
+  const parts = parseLocalDateKey(dateKey);
+  if (!parts) return "";
+  const localDate = new Date(parts.year, parts.month - 1, parts.day);
+  const sameYear = parts.year === referenceDate.getFullYear();
+  return localDate.toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
+}
+
+export type ScheduledCircleReadingStatus =
+  | "upcoming"
+  | "reading"
+  | "rest"
+  | "completed";
+
+export interface ScheduledCircleReading {
+  status: ScheduledCircleReadingStatus;
+  chapters: ChapterRef[];
+  dayNumber: number;
+  totalReadingDays: number;
+  startDateKey: string;
+}
+
+/**
+ * Computes today's shared calendar-synced reading for a Circle Plan.
+ *
+ * Unlike self-paced Personal Plans, Circle Plans advance strictly by calendar
+ * days from `startDate` (skipping `restDays`) so every member sees the same
+ * passage on the same day. Missed days are simply skipped without backlog, and
+ * once the final scheduled day passes, the plan ends on schedule for everyone.
+ */
+export function getScheduledCircleReading(params: {
+  sequence: ReadonlyArray<ChapterRef>;
+  chaptersPerDay: number;
+  restDays: ReadonlyArray<number>;
+  startDate: string | null | undefined;
+  today?: Date;
+}): ScheduledCircleReading {
+  const today = params.today ?? new Date();
+  const todayKey = formatLocalDateKey(today);
+  const todayParts = parseLocalDateKey(todayKey)!;
+  const parsedStart = parseLocalDateKey(params.startDate);
+  const startParts = parsedStart ?? todayParts;
+  const startDateKey = parsedStart ? params.startDate!.trim() : todayKey;
+
+  const pace = clampChaptersPerDay(params.chaptersPerDay);
+  const totalReadingDays =
+    params.sequence.length > 0 ? Math.ceil(params.sequence.length / pace) : 0;
+
+  if (totalReadingDays === 0) {
+    return {
+      status: "completed",
+      chapters: [],
+      dayNumber: 0,
+      totalReadingDays: 0,
+      startDateKey,
+    };
+  }
+
+  const startMs = Date.UTC(startParts.year, startParts.month - 1, startParts.day);
+  const todayMs = Date.UTC(todayParts.year, todayParts.month - 1, todayParts.day);
+
+  if (todayMs < startMs) {
+    return {
+      status: "upcoming",
+      chapters: [],
+      dayNumber: 0,
+      totalReadingDays,
+      startDateKey,
+    };
+  }
+
+  const restSet = new Set<number>(
+    params.restDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+  );
+  // Defensive guard: never allow all 7 weekdays to freeze a plan indefinitely
+  const effectiveRestSet = restSet.size >= 7 ? new Set<number>() : restSet;
+
+  const diffDays = Math.round((todayMs - startMs) / MS_PER_DAY);
+  const readingDaysPerWeek = 7 - effectiveRestSet.size;
+  const fullWeeks = Math.floor(diffDays / 7);
+  const remDays = diffDays % 7;
+  const startWeekday = new Date(startMs).getUTCDay();
+
+  let priorReadingDays = fullWeeks * readingDaysPerWeek;
+  for (let i = 0; i < remDays; i++) {
+    const weekday = (startWeekday + i) % 7;
+    if (!effectiveRestSet.has(weekday)) {
+      priorReadingDays++;
+    }
+  }
+
+  if (priorReadingDays >= totalReadingDays) {
+    return {
+      status: "completed",
+      chapters: [],
+      dayNumber: totalReadingDays,
+      totalReadingDays,
+      startDateKey,
+    };
+  }
+
+  const todayWeekday = new Date(todayMs).getUTCDay();
+  if (effectiveRestSet.has(todayWeekday)) {
+    return {
+      status: "rest",
+      chapters: [],
+      dayNumber: priorReadingDays,
+      totalReadingDays,
+      startDateKey,
+    };
+  }
+
+  const startIdx = priorReadingDays * pace;
+  return {
+    status: "reading",
+    chapters: params.sequence.slice(startIdx, startIdx + pace),
+    dayNumber: priorReadingDays + 1,
+    totalReadingDays,
+    startDateKey,
+  };
 }
 
 export type DailyReadingSource = "personal" | "circle" | "both";

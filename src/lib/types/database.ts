@@ -92,6 +92,7 @@ export type Database = {
           max_members: number;
           avatar_url: string | null;
           shared_plan_id: string | null;
+          shared_plan_start_date: string | null;
           created_at: string;
         };
         Insert: {
@@ -102,6 +103,7 @@ export type Database = {
           max_members?: number;
           avatar_url?: string | null;
           shared_plan_id?: string | null;
+          shared_plan_start_date?: string | null;
           created_at?: string;
         };
         Update: {
@@ -112,6 +114,7 @@ export type Database = {
           max_members?: number;
           avatar_url?: string | null;
           shared_plan_id?: string | null;
+          shared_plan_start_date?: string | null;
           created_at?: string;
         };
         Relationships: [];
