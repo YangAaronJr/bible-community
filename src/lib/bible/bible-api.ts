@@ -4,9 +4,14 @@ import {
   getCachedChapter,
   setCachedChapter,
 } from "./chapter-cache";
+import { isLicensedTranslationId } from "./licensed-providers";
 
 export type BibleTranslationId =
   | "BSB"
+  | "NIV"
+  | "ESV"
+  | "NASB2020"
+  | "NASB1995"
   | "WEB"
   | "NET"
   | "LEB"
@@ -22,7 +27,8 @@ export interface BibleTranslationMeta {
   id: BibleTranslationId;
   shortLabel: string;
   name: string;
-  helloaoId: string;
+  helloaoId?: string;
+  provider?: "helloao" | "licensed";
   bibleApiFallbackId: "web" | "kjv";
   category: BibleTranslationCategory;
   licenseLabel: string;
@@ -37,6 +43,7 @@ export const BIBLE_TRANSLATIONS: BibleTranslationMeta[] = [
     shortLabel: "BSB",
     name: "Berean Standard Bible",
     helloaoId: "BSB",
+    provider: "helloao",
     bibleApiFallbackId: "web",
     category: "modern",
     licenseLabel: "Public Domain (CC0)",
@@ -45,10 +52,23 @@ export const BIBLE_TRANSLATIONS: BibleTranslationMeta[] = [
     hasAudio: true,
   },
   {
+    id: "NIV",
+    shortLabel: "NIV",
+    name: "New International Version",
+    provider: "licensed",
+    bibleApiFallbackId: "kjv",
+    category: "modern",
+    licenseLabel: "Licensed · Biblica",
+    attributionText:
+      "Scripture quotations taken from The Holy Bible, New International Version® NIV®. Copyright © 1973, 1978, 1984, 2011 by Biblica, Inc.® Used by permission. All rights reserved worldwide.",
+    sourceUrl: "https://www.biblica.com/",
+  },
+  {
     id: "WEB",
     shortLabel: "WEB",
     name: "World English Bible",
     helloaoId: "ENGWEBP",
+    provider: "helloao",
     bibleApiFallbackId: "web",
     category: "modern",
     licenseLabel: "Public Domain",
@@ -60,6 +80,7 @@ export const BIBLE_TRANSLATIONS: BibleTranslationMeta[] = [
     shortLabel: "NET",
     name: "NET Bible",
     helloaoId: "eng_net",
+    provider: "helloao",
     bibleApiFallbackId: "web",
     category: "modern",
     licenseLabel: "Free Use · Bible.org",
@@ -71,6 +92,7 @@ export const BIBLE_TRANSLATIONS: BibleTranslationMeta[] = [
     shortLabel: "FBV",
     name: "Free Bible Version",
     helloaoId: "eng_fbv",
+    provider: "helloao",
     bibleApiFallbackId: "web",
     category: "modern",
     licenseLabel: "CC BY-SA 4.0",
@@ -78,10 +100,47 @@ export const BIBLE_TRANSLATIONS: BibleTranslationMeta[] = [
     sourceUrl: "https://www.freebibleversion.org/",
   },
   {
+    id: "ESV",
+    shortLabel: "ESV",
+    name: "English Standard Version",
+    provider: "licensed",
+    bibleApiFallbackId: "kjv",
+    category: "literal",
+    licenseLabel: "Licensed · Crossway",
+    attributionText:
+      "Scripture quotations are from the ESV® Bible (The Holy Bible, English Standard Version®), © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved.",
+    sourceUrl: "https://www.esv.org/",
+  },
+  {
+    id: "NASB2020",
+    shortLabel: "NASB",
+    name: "New American Standard Bible (2020)",
+    provider: "licensed",
+    bibleApiFallbackId: "kjv",
+    category: "literal",
+    licenseLabel: "Licensed · Lockman",
+    attributionText:
+      "Scripture quotations taken from the (NASB®) New American Standard Bible®, Copyright © 1960, 1971, 1977, 1995, 2020 by The Lockman Foundation. Used by permission. All rights reserved.",
+    sourceUrl: "https://www.lockman.org/",
+  },
+  {
+    id: "NASB1995",
+    shortLabel: "NASB95",
+    name: "New American Standard Bible (1995)",
+    provider: "licensed",
+    bibleApiFallbackId: "kjv",
+    category: "literal",
+    licenseLabel: "Licensed · Lockman",
+    attributionText:
+      "Scripture quotations taken from the (NASB®) New American Standard Bible®, Copyright © 1960, 1971, 1977, 1995 by The Lockman Foundation. Used by permission. All rights reserved.",
+    sourceUrl: "https://www.lockman.org/",
+  },
+  {
     id: "LEB",
     shortLabel: "LEB",
     name: "Lexham English Bible",
     helloaoId: "eng_leb",
+    provider: "helloao",
     bibleApiFallbackId: "web",
     category: "literal",
     licenseLabel: "Free Use · Faithlife",
@@ -93,6 +152,7 @@ export const BIBLE_TRANSLATIONS: BibleTranslationMeta[] = [
     shortLabel: "LSV",
     name: "Literal Standard Version",
     helloaoId: "eng_lsv",
+    provider: "helloao",
     bibleApiFallbackId: "web",
     category: "literal",
     licenseLabel: "CC BY-SA 4.0",
@@ -104,6 +164,7 @@ export const BIBLE_TRANSLATIONS: BibleTranslationMeta[] = [
     shortLabel: "KJV",
     name: "King James Version",
     helloaoId: "eng_kjv",
+    provider: "helloao",
     bibleApiFallbackId: "kjv",
     category: "classic",
     licenseLabel: "Public Domain",
@@ -116,6 +177,7 @@ export const BIBLE_TRANSLATIONS: BibleTranslationMeta[] = [
     shortLabel: "ASV",
     name: "American Standard Version (1901)",
     helloaoId: "eng_asv",
+    provider: "helloao",
     bibleApiFallbackId: "web",
     category: "classic",
     licenseLabel: "Public Domain",
@@ -127,6 +189,7 @@ export const BIBLE_TRANSLATIONS: BibleTranslationMeta[] = [
     shortLabel: "YLT",
     name: "Young's Literal Translation",
     helloaoId: "eng_ylt",
+    provider: "helloao",
     bibleApiFallbackId: "kjv",
     category: "classic",
     licenseLabel: "Public Domain",
@@ -185,7 +248,7 @@ const SINGLE_CHAPTER_VERSE_COUNTS: Record<string, number> = {
   Jude: 25,
 };
 
-const BOOK_TO_USFM: Record<string, string> = {
+export const BOOK_TO_USFM: Record<string, string> = {
   Genesis: "GEN",
   Exodus: "EXO",
   Leviticus: "LEV",
@@ -315,8 +378,8 @@ async function fetchFromHelloAo(
   meta: BibleTranslationMeta
 ): Promise<BibleChapterResponse> {
   const usfmId = BOOK_TO_USFM[book];
-  if (!usfmId) {
-    throw new Error(`Unsupported book mapping for ${book}.`);
+  if (!usfmId || !meta.helloaoId) {
+    throw new Error(`Unsupported HelloAO mapping for ${book} (${meta.id}).`);
   }
 
   const url = `https://bible.helloao.org/api/${encodeURIComponent(
@@ -413,6 +476,43 @@ async function fetchFromBibleApiFallback(
   };
 }
 
+async function fetchFromLicensedApi(
+  book: string,
+  chapter: number,
+  meta: BibleTranslationMeta
+): Promise<BibleChapterResponse> {
+  const params = new URLSearchParams({
+    translation: meta.id,
+    book,
+    chapter: String(chapter),
+  });
+  const response = await fetch(`/api/bible/chapter?${params.toString()}`);
+
+  if (!response.ok) {
+    let serverMessage: string | null = null;
+    try {
+      const errPayload = (await response.json()) as { error?: string };
+      if (typeof errPayload?.error === "string" && errPayload.error.trim()) {
+        serverMessage = errPayload.error.trim();
+      }
+    } catch {
+      // Ignore JSON parse failure
+    }
+    throw new Error(
+      serverMessage ||
+        `${meta.shortLabel} is temporarily unavailable right now. Please try again or switch to KJV.`
+    );
+  }
+
+  const data = (await response.json()) as BibleChapterResponse;
+  if (!data || !Array.isArray(data.verses) || data.verses.length === 0) {
+    throw new Error(
+      `Could not load ${book} ${chapter} in ${meta.shortLabel}. Please try again or switch to KJV.`
+    );
+  }
+  return data;
+}
+
 export async function fetchChapter(
   book: string,
   chapter: number,
@@ -435,8 +535,17 @@ export async function fetchChapter(
     );
   }
 
+  // Licensed translations (ESV, NIV, NASB) route through our server-side proxy
+  // and fail gracefully without silently substituting another translation's text.
+  if (isLicensedTranslationId(meta.id)) {
+    const data = await fetchFromLicensedApi(book, chapter, meta);
+    await setCachedChapter(cacheKey, data, meta.id);
+    return data;
+  }
+
   let data: BibleChapterResponse;
   let servedCacheKey = cacheKey;
+  let servedTranslationId: BibleTranslationId = meta.id;
   try {
     data = await fetchFromHelloAo(book, chapter, meta);
   } catch {
@@ -444,22 +553,27 @@ export async function fetchChapter(
     data = fallback.data;
     // Cache fallback under the translation actually served (e.g. WEB) so
     // transient HelloAO outages never poison BSB/ASV/NET cache keys.
+    servedTranslationId = fallback.servedMeta.id;
     servedCacheKey = buildChapterCacheKey(fallback.servedMeta.id, book, chapter);
   }
 
-  await setCachedChapter(servedCacheKey, data);
+  await setCachedChapter(servedCacheKey, data, servedTranslationId);
 
   return data;
 }
 
 /**
  * Quietly pre-fetches a chapter into the persistent offline cache without throwing.
+ * Skips ESV to strictly honor Crossway's 500-verse local storage & daily quota limits.
  */
 export async function prefetchChapter(
   book: string,
   chapter: number,
   translation: BibleTranslationId = DEFAULT_TRANSLATION
 ): Promise<void> {
+  if (translation === "ESV") {
+    return;
+  }
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return;
   }

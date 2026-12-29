@@ -47,22 +47,40 @@ describe("bible-api", () => {
 
   describe("isValidTranslation & metadata", () => {
     it("accepts all curated translations and rejects others", () => {
-      for (const id of ["BSB", "WEB", "NET", "LEB", "FBV", "LSV", "KJV", "ASV", "YLT"]) {
+      for (const id of [
+        "BSB",
+        "NIV",
+        "ESV",
+        "NASB2020",
+        "NASB1995",
+        "WEB",
+        "NET",
+        "LEB",
+        "FBV",
+        "LSV",
+        "KJV",
+        "ASV",
+        "YLT",
+      ]) {
         expect(isValidTranslation(id)).toBe(true);
       }
-      expect(isValidTranslation("ESV")).toBe(false);
+      expect(isValidTranslation("NKJV")).toBe(false);
       expect(isValidTranslation("")).toBe(false);
       expect(isValidTranslation(null)).toBe(false);
     });
 
     it("provides attribution and license metadata for every translation", () => {
-      expect(BIBLE_TRANSLATIONS.length).toBe(9);
+      expect(BIBLE_TRANSLATIONS.length).toBe(13);
       for (const t of BIBLE_TRANSLATIONS) {
         expect(t.attributionText.length).toBeGreaterThan(5);
         expect(t.licenseLabel.length).toBeGreaterThan(3);
         expect(t.sourceUrl).toMatch(/^https:\/\//);
       }
       expect(getTranslationMeta("NET").helloaoId).toBe("eng_net");
+      expect(getTranslationMeta("ESV").provider).toBe("licensed");
+      expect(getTranslationMeta("NIV").provider).toBe("licensed");
+      expect(getTranslationMeta("NASB2020").shortLabel).toBe("NASB");
+      expect(getTranslationMeta("NASB1995").shortLabel).toBe("NASB95");
       expect(getTranslationMeta("BSB").hasAudio).toBe(true);
       expect(getTranslationMeta("KJV").hasAudio).toBe(true);
     });
