@@ -75,7 +75,20 @@ import {
   resolveReaderCompletionStatus,
   shouldRecordPlanCompletion,
 } from "@/lib/plans/plan-lifecycle";
-import { usePinchFontSize } from "@/lib/hooks/usePinchFontSize";
+import {
+  DEFAULT_READER_FONT,
+  DEFAULT_READER_LINE_SPACING,
+  READER_FONT_STORAGE_KEY,
+  READER_LINE_SPACING_STORAGE_KEY,
+  READER_TEXT_SCALE_STORAGE_KEY,
+  clampReaderTextScale,
+  getReaderFontOption,
+  getReaderLineSpacingOption,
+  isValidReaderFont,
+  isValidReaderLineSpacing,
+  type ReaderFontId,
+  type ReaderLineSpacingId,
+} from "@/lib/ui/reader-font";
 import { createClient } from "@/lib/supabase/client";
 
 interface CircleSummary {
@@ -169,12 +182,18 @@ function ReaderContent() {
   const [chapter, setChapter] = useState(initialChapter);
   const [translation, setTranslation] =
     useState<BibleTranslationId>(DEFAULT_TRANSLATION);
+  const [readerFont, setReaderFont] =
+    useState<ReaderFontId>(DEFAULT_READER_FONT);
+  const [readerTextScale, setReaderTextScale] = useState<number>(1);
+  const [readerLineSpacing, setReaderLineSpacing] =
+    useState<ReaderLineSpacingId>(DEFAULT_READER_LINE_SPACING);
   const [servedTranslationId, setServedTranslationId] =
     useState<BibleTranslationId>(DEFAULT_TRANSLATION);
   const [translationReady, setTranslationReady] = useState(false);
   const [verses, setVerses] = useState<BibleVerse[]>([]);
   const [loadingText, setLoadingText] = useState(true);
   const [textError, setTextError] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
   const metadataRequestIdRef = useRef(0);
 
   // Restore saved translation preference from localStorage
@@ -186,6 +205,23 @@ function ReaderContent() {
         const saved = localStorage.getItem(TRANSLATION_STORAGE_KEY);
         if (isValidTranslation(saved)) {
           setTranslation(saved);
+        }
+        const savedFont = localStorage.getItem(READER_FONT_STORAGE_KEY);
+        if (isValidReaderFont(savedFont)) {
+          setReaderFont(savedFont);
+        }
+        const savedScale = localStorage.getItem(READER_TEXT_SCALE_STORAGE_KEY);
+        if (savedScale) {
+          const parsedScale = Number(savedScale);
+          if (Number.isFinite(parsedScale)) {
+            setReaderTextScale(clampReaderTextScale(parsedScale));
+          }
+        }
+        const savedSpacing = localStorage.getItem(
+          READER_LINE_SPACING_STORAGE_KEY
+        );
+        if (isValidReaderLineSpacing(savedSpacing)) {
+          setReaderLineSpacing(savedSpacing);
         }
       } catch {
         // Ignore storage read errors
@@ -263,10 +299,6 @@ function ReaderContent() {
     null
   );
   const closeSelector = useCallback(() => setOpenSelector(null), []);
-  const { containerRef: readerRef, scale: readerTextScale } =
-    usePinchFontSize<HTMLElement>({
-      storageKey: "bible-community-reader-text-scale",
-    });
   const {
     track: audioTrack,
     isPlaying: audioIsPlaying,
@@ -415,7 +447,7 @@ function ReaderContent() {
     return () => {
       cancelled = true;
     };
-  }, [book, chapter, translation, translationReady]);
+  }, [book, chapter, translation, translationReady, retryNonce]);
 
   // Smoothly scroll to ?verse=N once chapter text finishes loading
   useEffect(() => {
@@ -1186,6 +1218,23 @@ function ReaderContent() {
             <ChevronDown className="w-3.5 h-3.5 shrink-0" />
           </button>
 
+          {/* Reader Font Button */}
+          <button
+            type="button"
+            onClick={() => setOpenSelector("font")}
+            aria-label="Change Reading Font"
+            title="Change Reading Font"
+            aria-haspopup="dialog"
+            aria-expanded={openSelector === "font"}
+            className={`w-8 h-8 rounded-full border flex items-center justify-center text-[11px] font-semibold shadow-2xs transition-colors shrink-0 cursor-pointer ${
+              openSelector === "font"
+                ? "bg-[#EBF1EE] border-[#CFE0D6] text-[#4A6B5D]"
+                : "bg-white border-[#E6E1D6] hover:bg-[#F4F1EA] text-[#4A6B5D]"
+            }`}
+          >
+            Aa
+          </button>
+
           {/* Quick Bookmarks Sheet Trigger */}
           <button
             type="button"
@@ -1373,10 +1422,7 @@ function ReaderContent() {
       </div>
 
       {/* Single-Column Scripture Reader */}
-      <article
-        ref={readerRef}
-        className="bg-white border border-[#E6E1D6] rounded-2xl p-6 sm:p-8 shadow-2xs"
-      >
+      <article className="bg-white border border-[#E6E1D6] rounded-2xl p-6 sm:p-8 shadow-2xs">
         {loadingText ? (
           <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-[#6B7280]">
             <Loader2 className="w-5 h-5 animate-spin text-[#4A6B5D]" />
@@ -1385,15 +1431,48 @@ function ReaderContent() {
             </span>
           </div>
         ) : textError ? (
-          <div className="p-6 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-xs text-red-700 dark:text-red-300 text-center">
-            {textError}
+          <div className="p-6 rounded-2xl bg-white dark:bg-[#1C1C1A] border border-[#E6E1D6] dark:border-[#2C2C28] text-center space-y-3">
+            <p className="font-editorial text-base font-medium text-[#1F2937] dark:text-[#F3F2EE]">
+              {getTranslationMeta(translation).shortLabel} is temporarily unavailable
+            </p>
+            <p className="text-xs text-[#6B7280] dark:text-[#A1A19A] max-w-sm mx-auto leading-relaxed">
+              {textError}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRetryNonce((n) => n + 1)}
+                className="px-3.5 py-2 rounded-xl bg-[#4A6B5D] hover:bg-[#3D5A4E] dark:bg-[#63826A] dark:hover:bg-[#7C9A82] text-white text-xs font-medium transition-colors cursor-pointer"
+              >
+                Retry
+              </button>
+              {translation !== "KJV" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTranslation("KJV");
+                    try {
+                      localStorage.setItem(TRANSLATION_STORAGE_KEY, "KJV");
+                    } catch {
+                      // Ignore storage write errors
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-[#F4F1EA] dark:bg-[#262623] hover:bg-[#EAE5DA] dark:hover:bg-[#30302C] border border-[#E6E1D6] dark:border-[#34342F] text-xs font-medium text-[#1F2937] dark:text-[#F3F2EE] transition-colors cursor-pointer"
+                >
+                  Read in KJV
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div
             style={{
               fontSize: `${Math.round(17.5 * readerTextScale * 10) / 10}px`,
+              lineHeight: getReaderLineSpacingOption(readerLineSpacing)
+                .lineHeight,
+              fontFamily: getReaderFontOption(readerFont).fontFamily,
             }}
-            className="space-y-3 font-editorial leading-relaxed text-[#1F2937]"
+            className="space-y-3 text-[#1F2937]"
           >
             {verseSegments.map((segment) => {
               if (segment.kind === "single") {
@@ -1673,16 +1752,47 @@ function ReaderContent() {
         </div>
       ) : null}
 
-      {/* Custom Dark-Mode Selector Drawer for Book / Chapter / Version */}
+      {/* Custom Dark-Mode Selector Drawer for Book / Chapter / Version / Appearance */}
       <ReaderSelectorSheet
         openSelector={openSelector}
         book={book}
         chapter={chapter}
         totalChapters={currentBookMeta.chapters}
         translation={translation}
+        readerFont={readerFont}
+        readerTextScale={readerTextScale}
+        readerLineSpacing={readerLineSpacing}
         onSelectBook={(nextBook) => navigateTo(nextBook, 1)}
         onSelectChapter={(nextChapter) => navigateTo(book, nextChapter)}
         onSelectTranslation={handleTranslationChange}
+        onSelectFont={(nextFont) => {
+          setReaderFont(nextFont);
+          try {
+            localStorage.setItem(READER_FONT_STORAGE_KEY, nextFont);
+          } catch {
+            // Ignore storage write errors
+          }
+        }}
+        onSelectTextScale={(nextScale) => {
+          const clamped = clampReaderTextScale(nextScale);
+          setReaderTextScale(clamped);
+          try {
+            localStorage.setItem(
+              READER_TEXT_SCALE_STORAGE_KEY,
+              String(clamped)
+            );
+          } catch {
+            // Ignore storage write errors
+          }
+        }}
+        onSelectLineSpacing={(nextSpacing) => {
+          setReaderLineSpacing(nextSpacing);
+          try {
+            localStorage.setItem(READER_LINE_SPACING_STORAGE_KEY, nextSpacing);
+          } catch {
+            // Ignore storage write errors
+          }
+        }}
         onClose={closeSelector}
       />
 
