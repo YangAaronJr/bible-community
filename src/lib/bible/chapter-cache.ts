@@ -5,6 +5,35 @@ const DB_VERSION = 1;
 const STORE_NAME = "chapters";
 const CACHE_KEY_PREFIX = "bible_v3_";
 const IDB_OPEN_TIMEOUT_MS = 1500;
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_ESV_MEMORY_CHAPTERS = 5;
+
+export interface TranslationCachePolicy {
+  persist: boolean;
+  ttlMs: number | null;
+}
+
+/**
+ * Returns publisher-compliant caching rules per translation:
+ * - ESV (Crossway): in-memory only (strictly honors 500-verse local storage cap)
+ * - NIV / NASB (YouVersion): 30-day persistent TTL
+ * - Open-licensed: permanent offline IndexedDB cache
+ */
+export function getTranslationCachePolicy(
+  translationId: BibleTranslationId
+): TranslationCachePolicy {
+  if (translationId === "ESV") {
+    return { persist: false, ttlMs: null };
+  }
+  if (
+    translationId === "NIV" ||
+    translationId === "NASB2020" ||
+    translationId === "NASB1995"
+  ) {
+    return { persist: true, ttlMs: THIRTY_DAYS_MS };
+  }
+  return { persist: true, ttlMs: null };
+}
 
 interface StoredChapterRecord {
   key: string;
@@ -69,7 +98,8 @@ function openCacheDb(): Promise<IDBDatabase | null> {
 }
 
 async function readFromIndexedDb(
-  key: string
+  key: string,
+  ttlMs: number | null = null
 ): Promise<BibleChapterResponse | null> {
   const db = await openCacheDb();
   if (!db) return null;
@@ -81,7 +111,19 @@ async function readFromIndexedDb(
       const req = store.get(key);
       req.onsuccess = () => {
         const rec = req.result as StoredChapterRecord | undefined;
-        resolve(rec?.data ?? null);
+        if (!rec?.data) {
+          resolve(null);
+          return;
+        }
+        if (
+          ttlMs !== null &&
+          typeof rec.cachedAt === "number" &&
+          Date.now() - rec.cachedAt > ttlMs
+        ) {
+          resolve(null);
+          return;
+        }
+        resolve(rec.data);
       };
       req.onerror = () => resolve(null);
     } catch {
@@ -128,13 +170,19 @@ export async function getCachedChapter(
   cacheKey: string,
   expectedTranslationId: BibleTranslationId
 ): Promise<BibleChapterResponse | null> {
+  const policy = getTranslationCachePolicy(expectedTranslationId);
+
   const inMemory = memoryCache.get(cacheKey);
   if (inMemory && isValidCachedChapter(inMemory, expectedTranslationId)) {
     return inMemory;
   }
 
-  // 1. Check persistent IndexedDB cache first
-  const fromIdb = await readFromIndexedDb(cacheKey);
+  if (!policy.persist) {
+    return null;
+  }
+
+  // 1. Check persistent IndexedDB cache first (respecting optional TTL)
+  const fromIdb = await readFromIndexedDb(cacheKey, policy.ttlMs);
   if (fromIdb && isValidCachedChapter(fromIdb, expectedTranslationId)) {
     memoryCache.set(cacheKey, fromIdb);
     return fromIdb;
@@ -163,9 +211,27 @@ export async function getCachedChapter(
 
 export async function setCachedChapter(
   cacheKey: string,
-  data: BibleChapterResponse
+  data: BibleChapterResponse,
+  translationId?: BibleTranslationId
 ): Promise<void> {
+  const effectiveId =
+    translationId ?? (data.translation_id?.toUpperCase() as BibleTranslationId);
+  const policy = getTranslationCachePolicy(effectiveId);
+
   memoryCache.set(cacheKey, data);
+
+  if (!policy.persist) {
+    // Cap in-memory ESV entries so local memory stays well under Crossway's 500-verse limit
+    const esvPrefix = `${CACHE_KEY_PREFIX}esv_`;
+    const esvKeys = Array.from(memoryCache.keys()).filter((k) =>
+      k.startsWith(esvPrefix)
+    );
+    while (esvKeys.length > MAX_ESV_MEMORY_CHAPTERS) {
+      const oldest = esvKeys.shift();
+      if (oldest) memoryCache.delete(oldest);
+    }
+    return;
+  }
 
   if (typeof window !== "undefined" && typeof sessionStorage !== "undefined") {
     try {

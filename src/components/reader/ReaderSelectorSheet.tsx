@@ -13,7 +13,6 @@ import {
 import {
   BIBLE_TRANSLATIONS,
   getTranslationMeta,
-  type BibleTranslationCategory,
   type BibleTranslationId,
 } from "@/lib/bible/bible-api";
 import {
@@ -21,17 +20,22 @@ import {
   getOfflineCacheStats,
 } from "@/lib/bible/chapter-cache";
 import { BIBLE_BOOKS } from "@/lib/plans/reading-plans";
+import {
+  MAX_READER_TEXT_SCALE,
+  MIN_READER_TEXT_SCALE,
+  READER_FONT_OPTIONS,
+  READER_LINE_SPACING_OPTIONS,
+  READER_TEXT_SCALE_STEP,
+  clampReaderTextScale,
+  type ReaderFontId,
+  type ReaderLineSpacingId,
+} from "@/lib/ui/reader-font";
 
-const TRANSLATION_GROUPS: Array<{
-  category: BibleTranslationCategory;
-  label: string;
-}> = [
-  { category: "modern", label: "Modern Readable" },
-  { category: "literal", label: "Literal Study" },
-  { category: "classic", label: "Classic" },
-];
+const ALPHABETICAL_TRANSLATIONS = [...BIBLE_TRANSLATIONS].sort((a, b) =>
+  a.shortLabel.localeCompare(b.shortLabel)
+);
 
-export type ReaderSelectorType = "book" | "chapter" | "translation";
+export type ReaderSelectorType = "book" | "chapter" | "translation" | "font";
 
 interface ReaderSelectorSheetProps {
   openSelector: ReaderSelectorType | null;
@@ -39,9 +43,15 @@ interface ReaderSelectorSheetProps {
   chapter: number;
   totalChapters: number;
   translation: BibleTranslationId;
+  readerFont?: ReaderFontId;
+  readerTextScale?: number;
+  readerLineSpacing?: ReaderLineSpacingId;
   onSelectBook: (bookName: string) => void;
   onSelectChapter: (chapterNum: number) => void;
   onSelectTranslation: (translationId: BibleTranslationId) => void;
+  onSelectFont?: (fontId: ReaderFontId) => void;
+  onSelectTextScale?: (scale: number) => void;
+  onSelectLineSpacing?: (spacing: ReaderLineSpacingId) => void;
   onClose: () => void;
 }
 
@@ -66,14 +76,21 @@ function ReaderSelectorSheetInner({
   chapter,
   totalChapters,
   translation,
+  readerFont = "editorial",
+  readerTextScale = 1,
+  readerLineSpacing = "cozy",
   onSelectBook,
   onSelectChapter,
   onSelectTranslation,
+  onSelectFont,
+  onSelectTextScale,
+  onSelectLineSpacing,
   onClose,
 }: Omit<ReaderSelectorSheetProps, "openSelector"> & {
   openSelector: ReaderSelectorType;
 }) {
   const [bookQuery, setBookQuery] = useState("");
+  const [translationQuery, setTranslationQuery] = useState("");
   const [testamentFilter, setTestamentFilter] = useState<"ALL" | "OT" | "NT">(
     "ALL"
   );
@@ -110,23 +127,29 @@ function ReaderSelectorSheetInner({
     };
     window.addEventListener("keydown", onKeyDown);
 
-    // Scroll active book or chapter into view when sheet opens
-    const raf = requestAnimationFrame(() => {
-      activeItemRef.current?.scrollIntoView({ block: "center" });
-    });
+    // Scroll active book, chapter, or translation into view when sheet opens
+    // (skip on Appearance sheet so Text Size always stays at the top)
+    const raf =
+      openSelector !== "font"
+        ? requestAnimationFrame(() => {
+            activeItemRef.current?.scrollIntoView({ block: "center" });
+          })
+        : null;
 
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      cancelAnimationFrame(raf);
+      if (raf !== null) cancelAnimationFrame(raf);
     };
-  }, [onClose]);
+  }, [onClose, openSelector]);
 
   const title =
     openSelector === "book"
       ? "Select Book"
       : openSelector === "chapter"
         ? `Select Chapter · ${book}`
-        : "Bible Version";
+        : openSelector === "font"
+          ? "Reading Appearance"
+          : "Bible Version";
 
   const normalizedQuery = bookQuery.trim().toLowerCase();
   const filteredBooks = BIBLE_BOOKS.filter((b) => {
@@ -139,9 +162,25 @@ function ReaderSelectorSheetInner({
     return true;
   });
 
+  const normalizedTranslationQuery = translationQuery.trim().toLowerCase();
+  const filteredTranslations = ALPHABETICAL_TRANSLATIONS.filter((t) => {
+    if (!normalizedTranslationQuery) return true;
+    return (
+      t.shortLabel.toLowerCase().includes(normalizedTranslationQuery) ||
+      t.id.toLowerCase().includes(normalizedTranslationQuery) ||
+      t.name.toLowerCase().includes(normalizedTranslationQuery)
+    );
+  });
+
+  const isAppearanceSheet = openSelector === "font";
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className={
+        isAppearanceSheet
+          ? "fixed inset-0 z-50 bg-black/15 flex items-end justify-center p-0 sm:p-4"
+          : "fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+      }
       onClick={onClose}
     >
       <div
@@ -149,7 +188,9 @@ function ReaderSelectorSheetInner({
         aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md bg-[#FAF9F6] dark:bg-[#1E1E1C]! border border-[#E6E1D6] rounded-t-3xl sm:rounded-2xl shadow-xl max-h-[82vh] flex flex-col overflow-hidden"
+        className={`w-full sm:max-w-md bg-[#FAF9F6] dark:bg-[#1E1E1C]! border border-[#E6E1D6] rounded-t-3xl sm:rounded-2xl shadow-xl flex flex-col overflow-hidden ${
+          isAppearanceSheet ? "max-h-[46vh]" : "max-h-[82vh]"
+        }`}
       >
         {/* Mobile Drawer Handle */}
         <div className="w-10 h-1 rounded-full bg-[#E6E1D6] mx-auto mt-2.5 sm:hidden shrink-0" />
@@ -210,6 +251,22 @@ function ReaderSelectorSheetInner({
                   {tab.label}
                 </button>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* Translation Search Bar */}
+        {openSelector === "translation" && (
+          <div className="px-4 py-3 border-b border-[#E6E1D6] shrink-0">
+            <div className="relative flex items-center">
+              <Search className="w-3.5 h-3.5 text-[#6B7280] absolute left-3 pointer-events-none" />
+              <input
+                type="text"
+                value={translationQuery}
+                onChange={(e) => setTranslationQuery(e.target.value)}
+                placeholder="Search versions (e.g. ESV, NIV, NASB)..."
+                className="w-full pl-8 pr-3 py-2 rounded-xl bg-[#F4F1EA] border border-[#E6E1D6] text-xs text-[#1F2937] placeholder-[#6B7280] focus:outline-none"
+              />
             </div>
           </div>
         )}
@@ -278,60 +335,163 @@ function ReaderSelectorSheetInner({
             </div>
           )}
 
+          {openSelector === "font" && (
+            <div className="space-y-4">
+              {/* Text Size Stepper */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                    Text Size
+                  </span>
+                  {readerTextScale !== 1 && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectTextScale?.(1)}
+                      className="text-[11px] font-medium text-[#4A6B5D] hover:opacity-80 cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 items-center gap-2 bg-white dark:bg-[#252522]! border border-[#E6E1D6] rounded-xl p-1.5">
+                  <button
+                    type="button"
+                    disabled={readerTextScale <= MIN_READER_TEXT_SCALE}
+                    onClick={() =>
+                      onSelectTextScale?.(
+                        clampReaderTextScale(
+                          readerTextScale - READER_TEXT_SCALE_STEP
+                        )
+                      )
+                    }
+                    aria-label="Decrease text size"
+                    className="py-1.5 rounded-lg bg-[#F4F1EA] dark:bg-[#1E1E1C]! hover:bg-[#EAE5DA] text-xs font-semibold text-[#1F2937] disabled:opacity-40 transition-colors cursor-pointer"
+                  >
+                    A−
+                  </button>
+                  <span className="text-center text-xs font-semibold text-[#4A6B5D] tabular-nums">
+                    {Math.round(readerTextScale * 100)}%
+                  </span>
+                  <button
+                    type="button"
+                    disabled={readerTextScale >= MAX_READER_TEXT_SCALE}
+                    onClick={() =>
+                      onSelectTextScale?.(
+                        clampReaderTextScale(
+                          readerTextScale + READER_TEXT_SCALE_STEP
+                        )
+                      )
+                    }
+                    aria-label="Increase text size"
+                    className="py-1.5 rounded-lg bg-[#F4F1EA] dark:bg-[#1E1E1C]! hover:bg-[#EAE5DA] text-sm font-semibold text-[#1F2937] disabled:opacity-40 transition-colors cursor-pointer"
+                  >
+                    A+
+                  </button>
+                </div>
+              </div>
+
+              {/* Line Spacing Selector */}
+              <div className="space-y-1.5">
+                <span className="block px-1 text-[10.5px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                  Line Spacing
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {READER_LINE_SPACING_OPTIONS.map((opt) => {
+                    const active = opt.id === readerLineSpacing;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onSelectLineSpacing?.(opt.id)}
+                        className={`py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                          active
+                            ? "bg-[#EBF1EE] border-[#CFE0D6] text-[#4A6B5D] font-semibold"
+                            : "bg-white dark:bg-[#252522]! border-[#E6E1D6] text-[#1F2937] hover:bg-[#F4F1EA]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Font Family Selector */}
+              <div className="space-y-1.5">
+                <span className="block px-1 text-[10.5px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                  Font
+                </span>
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {READER_FONT_OPTIONS.map((opt) => {
+                    const isActive = opt.id === readerFont;
+                    return (
+                      <button
+                        key={opt.id}
+                        ref={isActive ? activeItemRef : undefined}
+                        type="button"
+                        onClick={() => onSelectFont?.(opt.id)}
+                        style={{ fontFamily: opt.fontFamily }}
+                        className={`px-3 py-1.5 rounded-xl border text-xs whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                          isActive
+                            ? "bg-[#EBF1EE] border-[#CFE0D6] text-[#4A6B5D] font-semibold"
+                            : "bg-white dark:bg-[#252522]! border-[#E6E1D6] text-[#1F2937] hover:bg-[#F4F1EA]"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
           {openSelector === "translation" && (
             <div className="space-y-4">
-              {TRANSLATION_GROUPS.map((group) => {
-                const items = BIBLE_TRANSLATIONS.filter(
-                  (t) => t.category === group.category
-                );
-                if (items.length === 0) return null;
-                return (
-                  <div key={group.category} className="space-y-1.5">
-                    <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                      {group.label}
-                    </p>
-                    <div className="space-y-1.5">
-                      {items.map((t) => {
-                        const isActive = t.id === translation;
-                        return (
-                          <button
-                            key={t.id}
-                            ref={isActive ? activeItemRef : undefined}
-                            type="button"
-                            onClick={() => {
-                              onSelectTranslation(t.id);
-                              onClose();
-                            }}
-                            className={`w-full min-h-[52px] px-4 py-2.5 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
-                              isActive
-                                ? "bg-[#EBF1EE] border-[#CFE0D6] text-[#4A6B5D]"
-                                : "bg-white dark:bg-[#252522]! border-[#E6E1D6] text-[#1F2937] hover:bg-[#F4F1EA]"
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-semibold">
-                                  {t.shortLabel}
-                                </span>
-                                {t.hasAudio && (
-                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EBF1EE] text-[10px] font-medium text-[#4A6B5D]">
-                                    <Headphones className="w-2.5 h-2.5" />
-                                    Audio
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] text-[#6B7280] truncate">
-                                {t.name} · {t.licenseLabel}
-                              </div>
-                            </div>
-                            {isActive && <Check className="w-4 h-4 shrink-0" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
+              <div className="space-y-1.5">
+                {filteredTranslations.map((t) => {
+                  const isActive = t.id === translation;
+                  return (
+                    <button
+                      key={t.id}
+                      ref={isActive ? activeItemRef : undefined}
+                      type="button"
+                      onClick={() => {
+                        onSelectTranslation(t.id);
+                        onClose();
+                      }}
+                      className={`w-full min-h-[52px] px-4 py-2.5 rounded-xl border flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+                        isActive
+                          ? "bg-[#EBF1EE] border-[#CFE0D6] text-[#4A6B5D]"
+                          : "bg-white dark:bg-[#252522]! border-[#E6E1D6] text-[#1F2937] hover:bg-[#F4F1EA]"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold">
+                            {t.shortLabel}
+                          </span>
+                          {t.hasAudio && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#EBF1EE] text-[10px] font-medium text-[#4A6B5D]">
+                              <Headphones className="w-2.5 h-2.5" />
+                              Audio
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-[#6B7280] truncate">
+                          {t.name} · {t.licenseLabel}
+                        </div>
+                      </div>
+                      {isActive && <Check className="w-4 h-4 shrink-0" />}
+                    </button>
+                  );
+                })}
+                {filteredTranslations.length === 0 && (
+                  <p className="py-8 text-center text-xs text-[#6B7280]">
+                    No versions match &ldquo;{translationQuery}&rdquo;.
+                  </p>
+                )}
+              </div>
 
               {/* Offline Cache & Translation Attribution */}
               <div className="rounded-xl border border-[#E6E1D6] bg-[#F4F1EA]/70 dark:bg-[#252522]/70! p-3.5 space-y-2.5">
@@ -360,8 +520,8 @@ function ReaderSelectorSheetInner({
                   )}
                 </div>
                 <p className="text-[11px] leading-relaxed text-[#6B7280]">
-                  Chapters you read are saved locally on this device for instant,
-                  offline reading.{" "}
+                  Most chapters you read are saved locally on this device for
+                  offline reading (ESV requires an internet connection).{" "}
                   <a
                     href={activeTranslationMeta.sourceUrl}
                     target="_blank"
@@ -370,15 +530,6 @@ function ReaderSelectorSheetInner({
                   >
                     {activeTranslationMeta.shortLabel} License
                     <ExternalLink className="w-2.5 h-2.5" />
-                  </a>{" "}
-                  · Powered by{" "}
-                  <a
-                    href="https://bible.helloao.org"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-[#4A6B5D] hover:underline"
-                  >
-                    HelloAO Free Use Bible API
                   </a>
                   .
                 </p>

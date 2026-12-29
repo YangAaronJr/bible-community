@@ -295,7 +295,7 @@ export default function PinnedVerseCard({
               >
                 {BIBLE_TRANSLATIONS.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.id}
+                    {t.shortLabel}
                   </option>
                 ))}
               </select>
@@ -467,7 +467,7 @@ export default function PinnedVerseCard({
               >
                 {BIBLE_TRANSLATIONS.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.id} — {t.name}
+                    {t.shortLabel} — {t.name}
                   </option>
                 ))}
               </select>
