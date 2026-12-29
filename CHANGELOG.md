@@ -11,6 +11,18 @@ and all releases adhere to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.6.0] — 2026-12-29
+
+### Added
+- **Licensed Bible Translations — ESV, NIV, NASB 2020 & NASB 1995 (`#230`, PR `#231`):** Added server-only `/api/bible/chapter` proxy supporting Crossway's ESV API (`ESV_API_KEY`) and YouVersion Platform (`YVP_APP_KEY`) with normalized passage parsers (`licensed-providers.ts`), publisher copyright attributions, and compliant caching rules (memory-only max 5 chapters for ESV honoring Crossway's 500-verse cap; 30-day IndexedDB TTL for NIV/NASB; permanent offline cache for open-licensed translations).
+- **Live-Preview `Aa` Reading Appearance Sheet (`#230`, PR `#231`):** Added a compact **`Aa`** button in the `/reader` utility bar opening an unblurred bottom sheet so Scripture updates live above it as you adjust **Text Size** (`80%`–`150%` with 1-tap `Reset`), **Line Spacing** (`Compact · Cozy · Airy`), and **5 Reading Fonts** (`Newsreader`, `Inter`, `Georgia`, `System`, `Typewriter`) on a clean single horizontal row.
+- **Alphabetical Version Search & Graceful KJV Fallback (`#230`, PR `#231`):** Added a search bar to the Reader's Bible Version picker (listing all 13 versions alphabetically without category headers) and a calm error card with **Retry** and **Read in KJV** buttons when an upstream translation is unavailable.
+
+### Changed
+- **Removed Pinch-to-Zoom in `/reader` (`#230`, PR `#231`):** Replaced accidental mobile pinch-to-zoom text scaling with the explicit **Text Size** stepper inside the **`Aa`** Reading Appearance sheet.
+
+---
+
 ## [1.5.0] — 2026-12-28
 
 ### Added
@@ -115,7 +127,8 @@ and all releases adhere to [Semantic Versioning](https://semver.org/).
 ### Added
 - Initial release of **Bible Community (Selah)**: distraction-free Scripture Reader (BSB, WEB, KJV, ASV), preset & custom reading plans with Sabbath rest days, private Journey & milestones, invite-only Circles (max 12) with Realtime group chat, threaded replies, Prayer Board, collaborative TipTap Docs, handwritten notebook photo OCR (`tesseract.js`), 1-on-1 Friend DMs, Gentle Rings with Web Push notifications, Onboarding wizard, and Light/Dark warm paper themes.
 
-[Unreleased]: https://github.com/YangAaronJr/bible-community/compare/v1.5.0...staging
+[Unreleased]: https://github.com/YangAaronJr/bible-community/compare/v1.6.0...staging
+[1.6.0]: https://github.com/YangAaronJr/bible-community/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/YangAaronJr/bible-community/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/YangAaronJr/bible-community/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/YangAaronJr/bible-community/compare/v1.4.0...v1.4.1
