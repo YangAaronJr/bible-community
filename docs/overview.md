@@ -1,6 +1,6 @@
 # Selah (Bible Community) — Mission & Features Guide
 
-*Last Updated: 2026-12-28 | Version: v1.5.0*
+*Last Updated: 2026-12-29 | Version: v1.6.0*
 
 **A quiet, grace-centered Bible reading and small-group fellowship app.**
 
@@ -46,11 +46,11 @@ Your calm starting point each day:
 
 ### 2. Distraction-Free Scripture Reader & Audio Bible
 Built to feel like reading a well-typeset book:
-- **9 Open-Licensed Translations:** Read across **BSB**, **WEB**, **NET**, **FBV**, **LEB**, **LSV**, **KJV**, **ASV**, and **YLT**, organized cleanly by *Modern Readable*, *Literal Study*, and *Classic*.
+- **13 Translations:** Read across **ESV**, **NIV**, **NASB (2020 & 1995)**, **BSB**, **WEB**, **NET**, **FBV**, **LEB**, **LSV**, **KJV**, **ASV**, and **YLT**, organized cleanly by *Modern Readable*, *Literal Study*, and *Classic*.
 - **Offline Reading:** Chapters are automatically cached on your device so you can keep reading even on a flight or without cell service.
 - **Built-In Audio Bible:** Listen while walking or commuting with narrator choices (BSB), playback speed (`0.75x`–`2x`), `-15s`/`+15s` skip, auto-advance to the next chapter, and lock-screen / Bluetooth controls.
 - **Highlights, Bookmarks & Copy/Share:** Tap one or multiple verses to highlight in soft colors, bookmark for later, or copy/share cleanly formatted Scripture.
-- **Pinch-to-Zoom Typography:** Comfortably adjust text size on mobile with a simple pinch gesture.
+- **Customizable Reading Appearance (`Aa`):** Choose from 5 reading fonts, adjust text size (`80%`–`150%`), and pick your preferred line spacing (*Compact*, *Cozy*, or *Airy*).
 - **Verse-Anchored Reflections:** Attach notes directly to a verse or verse range and choose exactly who can see them: **Private**, **Friends**, **Specific Circles**, or **Friends & Circles**.
 - **"Borrowed Bible" Fellowship Margins:** Gently see shared reflections from your Friends and Circles right in the Reader—like borrowing a close friend's marked-up Bible—with warm overlapping author avatars, a Chapter Fellowship Sheet with Friends/Circle filtering, and a 1-tap toggle to hide margins for distraction-free solo reading.
 
